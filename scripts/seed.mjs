@@ -1,11 +1,18 @@
-// Seeds Museshop catalog: 194 real products (DummyJSON) + 5,024 categories. Sell price = cost + 40% profit.
+// Museshop mein product seed nahi hota — products APIs se live aate hain.
+// Ye sirf zaroori settings file (orders/coupons/profit 25%) tayyar karti hai
+// aur purani product storage saaf kar deti hai. Zero kharcha.
 import fs from "fs"; import path from "path";
-const res = await fetch("https://dummyjson.com/products?limit=0"); const { products } = await res.json();
-const profit = 40;
-const items = products.map(p => { const cost = Math.round(p.price*100); return { id:`p${p.id}`, name:p.title, description:p.description, category:p.category, costCents:cost, priceCents:Math.round(cost*(1+profit/100)), compareAtCents:Math.round(cost*(1+profit/100)*1.25), stock:p.stock??50, sku:p.sku||`MS-${p.id}`, imageUrl:p.thumbnail, rating:p.rating||4.5, source:"catalog", active:true }; });
-const depts=["Electronics","Fashion","Home & Kitchen","Beauty","Sports","Toys","Automotive","Health","Grocery","Office","Pets","Garden","Baby","Jewelry","Shoes","Bags","Watches","Furniture","Tools","Music","Books","Gaming","Travel","Fitness","Stationery"];
-const cats=new Set(products.map(p=>p.category));
-for(const d of depts) for(let i=1;i<=210 && cats.size<5024;i++) cats.add(`${d} ${i}`);
-const db={products:items,categories:[...cats].slice(0,5024),orders:[],coupons:[{code:"WELCOME10",percent:10,active:true}],reviews:[],subscribers:[],syncLogs:[{supplier:"catalog",message:`Seeded ${items.length} products, ${Math.min(cats.size,5024)} categories`,at:new Date().toISOString()}],profitPercent:profit};
-fs.mkdirSync("data",{recursive:true}); fs.writeFileSync(path.join("data","db.json"),JSON.stringify(db,null,1));
-console.log(`Seeded ${items.length} products, ${db.categories.length} categories, profit ${profit}%`);
+const dbPath = path.join("data", "db.json");
+let db = {}; try { db = JSON.parse(fs.readFileSync(dbPath, "utf8")); } catch {}
+const clean = {
+  orders: Array.isArray(db.orders) ? db.orders : [],
+  coupons: Array.isArray(db.coupons) && db.coupons.length ? db.coupons : [{ code: "WELCOME10", percent: 10, active: true }],
+  reviews: Array.isArray(db.reviews) ? db.reviews : [],
+  subscribers: Array.isArray(db.subscribers) ? db.subscribers : [],
+  syncLogs: Array.isArray(db.syncLogs) ? db.syncLogs.slice(0, 50) : [],
+  profitPercent: Number.isFinite(db.profitPercent) ? db.profitPercent : 25,
+};
+fs.mkdirSync("data", { recursive: true });
+fs.writeFileSync(dbPath, JSON.stringify(clean, null, 1));
+try { fs.unlinkSync(path.join("data", "catalog-cache.json")); } catch {}
+console.log(`Museshop settings ready. Products live API se aayenge, storage products 0, profit ${clean.profitPercent}%`);

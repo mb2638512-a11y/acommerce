@@ -2,10 +2,10 @@
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, Truck, ShieldCheck, BadgePercent } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
 export default function Home(){
- const [products,setProducts]=useState<any[]>([]); const [total,setTotal]=useState(0); const [loadingMore,setLoadingMore]=useState(false); const [cats,setCats]=useState<string[]>([]); const [allCats,setAllCats]=useState(0);
+ const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true); const [total,setTotal]=useState(0); const [loadingMore,setLoadingMore]=useState(false); const [cats,setCats]=useState<string[]>([]); const [allCats,setAllCats]=useState(0);
  const [q,setQ]=useState(""); const [cat,setCat]=useState(""); const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [open,setOpen]=useState(false); const [email,setEmail]=useState(""); const [msg,setMsg]=useState("");
  const {add,wish,toggleWish}=useStore();
- useEffect(()=>{ const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&maxPrice=${max}&limit=48&offset=0`).then(r=>r.json()).then(d=>{setProducts(d.products);setTotal(d.total);setCats(d.categories);setAllCats(d.allCategories);}); },250); return ()=>clearTimeout(t); },[q,cat,sort,max]);
+ useEffect(()=>{ const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&maxPrice=${max}&limit=48&offset=0`).then(r=>r.json()).then(d=>{setProducts(d.products||[]);setTotal(d.total||0);setCats(d.categories||[]);setAllCats(d.allCategories||0);setLoading(false);}).catch(()=>setLoading(false)); },250); return ()=>clearTimeout(t); },[q,cat,sort,max]);
  const chips=useMemo(()=>[cat&&`Category: ${cat}`,max&&`Under $${max}`,sort!=="featured"&&`Sort: ${sort}`].filter(Boolean),[cat,max,sort]);
  return <div>
   <section className="mt-3 rounded-3xl grad text-white px-5 py-6 sm:px-8 sm:py-8 shadow-xl shadow-fuchsia-500/20">
@@ -33,7 +33,7 @@ export default function Home(){
    </motion.article>)}
   </section>
   {products.length<total&&<div className="mt-8 text-center"><Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{setLoadingMore(true); const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&maxPrice=${max}&limit=48&offset=${products.length}`)).json(); setProducts(p=>[...p,...d.products]); setTotal(d.total); setLoadingMore(false);}}>{loadingMore?"Loading…":`Load more (${(total-products.length).toLocaleString()} left)`}</Button></div>}
-  {products.length===0&&<p className="py-16 text-center text-zinc-500">No products found. Try another search.</p>}
+  {products.length===0&&<p className="py-16 text-center text-zinc-500">{loading?"Loading live products from APIs…":"No products found. Try another search."}</p>}
   <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8"><h2 className="text-xl font-black">Get offers first</h2><p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
    <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault(); const r=await fetch("/api/newsletter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})}); setMsg(r.ok?"Subscribed. Welcome to Museshop!":"Enter a valid email.");}}>
    <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" className="flex-1 h-11 rounded-full px-4 text-zinc-900 outline-none text-sm"/><Button type="submit">Join</Button></form>{msg&&<p className="mt-2 text-sm">{msg}</p>}</section>
@@ -42,7 +42,7 @@ export default function Home(){
    <h3 className="mt-5 font-bold text-sm">Category</h3><div className="mt-2 flex flex-wrap gap-2">{["",...cats].map(c=><button key={c||"all"} onClick={()=>setCat(c)} className={`rounded-full px-3 h-8 text-xs font-semibold border ${cat===c?"grad text-white border-transparent":"border-violet-100"}`}>{c||"All"}</button>)}</div>
    <h3 className="mt-6 font-bold text-sm">Max price {max?`$${max}`:""}</h3><input type="range" min={0} max={2000} step={10} value={max} onChange={e=>setMax(+e.target.value)} className="w-full accent-violet-600"/>
    <h3 className="mt-6 font-bold text-sm">Sort</h3><select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="rating">Top rated</option></select>
-   <p className="mt-6 text-xs text-zinc-500">Browse all {allCats.toLocaleString()} Museshop categories from search — every department is indexed.</p>
+   <p className="mt-6 text-xs text-zinc-500">Categories live API catalog se aati hain — products storage mein nahi, API se live hain.</p>
    <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show {total.toLocaleString()} products</Button>
   </motion.aside></div>}
  </div>;

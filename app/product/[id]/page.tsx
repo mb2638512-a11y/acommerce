@@ -1,7 +1,7 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
 export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [form,setForm]=useState({name:"",stars:5,text:""}); const {add}=useStore();
- useEffect(()=>{ fetch("/api/products").then(r=>r.json()).then(d=>{ const f=d.products.find((x:any)=>x.id===id); setP(f); setRelated(d.products.filter((x:any)=>x.category===f?.category&&x.id!==id).slice(0,4)); }); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews)); },[id]);
+ useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); }); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews)); },[id]);
  if(!p) return <p className="py-20 text-center text-zinc-500">Loading product…</p>;
  return <div className="mt-4"><div className="grid md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6">
   <img src={p.imageUrl} alt={p.name} className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>

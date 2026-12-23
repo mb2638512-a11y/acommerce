@@ -4,7 +4,7 @@ const KEYS = path.join(process.cwd(), "data", "supplier-keys.json");
 // Product type is the live API shape. Products themselves are NEVER stored
 // here — they come from supplier/catalog APIs on every sync (lib/catalog.ts).
 export type Product = { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; rating:number; source:string; externalId?:string; active:boolean };
-export type Order = { id:string; items:{id:string;name:string;qty:number;priceCents:number;source?:string;externalId?:string}[]; totalCents:number; shippingCents?:number; payment:"cod"|"bank"; status:string; name:string; phone:string; address:string; city:string; coupon?:string; createdAt:string };
+export type Order = { id:string; items:{id:string;name:string;qty:number;priceCents:number;source?:string;externalId?:string}[]; totalCents:number; payment:"cod"|"bank"; status:string; name:string; phone:string; address:string; city:string; coupon?:string; createdAt:string };
 // Storage mein sirf zaroori data: orders, coupons, reviews, subscribers,
 // chhoti sync history aur profit setting. No products, no categories.
 export type DBShape = { orders:Order[]; coupons:{code:string;percent:number;active:boolean}[]; reviews:{productId:string;name:string;stars:number;text:string;createdAt:string}[]; subscribers:string[]; syncLogs:{supplier:string;message:string;at:string}[]; profitPercent:number };

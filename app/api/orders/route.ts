@@ -23,9 +23,9 @@ export async function POST(req:Request){
   let total=items.reduce((s,i)=>s+i.priceCents*i.qty,0);
   const coupon=db.coupons.find(c=>c.active&&c.code===cleanText(b?.coupon,40).toUpperCase());
   if(coupon) total=Math.round(total*(1-Math.min(90,Math.max(0,coupon.percent))/100));
-  const shippingCents=499; total+=shippingCents; // flat delivery, customer pays
+  // Delivery supplier/platform handle karta hai; customer se alag delivery charge nahi. Total sirf products (coupon ke baad).
   const order={id:"MS"+crypto.randomBytes(6).toString("hex").toUpperCase(),items,totalCents:total,
-    payment:b.payment,shippingCents,status:"pending",name,phone,address,city,
+    payment:b.payment,status:"pending",name,phone,address,city,
     coupon:coupon?.code,createdAt:new Date().toISOString()};
   db.orders.unshift(order as any); writeDB(db);
   // Response mein customer PII wapas nahi bhejte.

@@ -1,4 +1,4 @@
-import crypto from "crypto"; import { readKeys } from "./db";
+import crypto from "crypto"; import { readKeys, readDB } from "./db";
 // Real supplier API clients. Keys are pasted by the owner in Admin and stored server-side only.
 export const SUPPLIERS = ["printful","printify","cj","aliexpress"] as const;
 export type Supplier = typeof SUPPLIERS[number];
@@ -19,7 +19,7 @@ export async function testSupplier(s:Supplier){
 export async function searchSupplier(s:Supplier,q:string){
   const k=readKeys()[s]||{};
   if(s==="printful"&&k.apiKey){ const r=await j("https://api.printful.com/products",{headers:{Authorization:`Bearer ${k.apiKey}`}}); const list=(r.data?.result||[]).filter((p:any)=>p.title?.toLowerCase().includes(q.toLowerCase())).slice(0,20); return list.map((p:any)=>({supplier:s,externalId:String(p.id),name:p.title,imageUrl:p.image,priceCents:0})); }
-  if(s==="printify"&&k.apiKey){ const shops=await j("https://api.printify.com/v1/shops.json",{headers:{Authorization:`Bearer ${k.apiKey}`}}); const shopId=Array.isArray(shops.data)?shops.data[0]?.id:null; if(!shopId) return []; const r=await j(`https://api.printify.com/v1/shops/${shopId}/products.json?limit=50`,{headers:{Authorization:`Bearer ${k.apiKey}`}}); return (r.data?.data||[]).filter((p:any)=>p.title?.toLowerCase().includes(q.toLowerCase())).slice(0,20).map((p:any)=>({supplier:s,externalId:p.id,name:p.title,imageUrl:p.images?.[0]?.src||"",priceCents:p.variants?.[0]?.price||0})); }
+  if(s==="printify"&&k.apiKey){ const shops=await j("https://api.printify.com/v1/shops.json",{headers:{Authorization:`Bearer ${k.apiKey}`}}); const shopId=Array.isArray(shops.data)?shops.data[0]?.id:null; if(!shopId) return []; const r=await j(`https://api.printify.com/v1/shops/${shopId}/products.json?limit=50`,{headers:{Authorization:`Bearer ${k.apiKey}`}}); return (r.data?.data||[]).filter((p:any)=>p.title?.toLowerCase().includes(q.toLowerCase())).slice(0,20).map((p:any)=>({supplier:s,externalId:p.id,name:p.title,imageUrl:p.images?.[0]?.src||"",priceCents:Math.round((p.variants?.[0]?.cost||p.variants?.[0]?.price||0)*(1+readDB().profitPercent/100))})); }
   return [];
 }
 

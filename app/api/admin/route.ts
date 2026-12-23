@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readDB, writeDB, isAdmin, readKeys, writeKeys } from "@/lib/db";
+import { readDB, writeDB, isAdmin, readKeys, writeKeys, cleanText } from "@/lib/db";
 import { testSupplier, SUPPLIERS } from "@/lib/suppliers";
 import { getLiveCatalog, clearCatalogCache, catalogStats } from "@/lib/catalog";
 
@@ -14,7 +14,7 @@ export async function GET(req:Request){
   orders:db.orders,coupons:db.coupons,subscribers:db.subscribers,syncLogs:db.syncLogs,
   profitPercent:db.profitPercent,categories:stats.allCategories,
   suppliers:SUPPLIERS.map(s=>({name:s,connected:!!(keys[s]?.apiKey||keys[s]?.appKey),
-    markupPercent:keys[s]?.markupPercent??db.profitPercent,autoPush:!!keys[s]?.autoPush,
+    markupPercent:db.profitPercent,autoPush:!!keys[s]?.autoPush,
     products:bySource(s),lastSync:catalog.syncedAt})),
   services:[
    {name:"Museshop Storefront",type:"frontend",status:"online",detail:`${stats.sellable} sellable live products · ${stats.allCategories} categories`},
@@ -38,8 +38,21 @@ export async function GET(req:Request){
 }
 export async function POST(req:Request){
  if(!isAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
- const b=await req.json(); const db=readDB();
- if(b.action==="saveKey"){ const keys=readKeys(); keys[b.supplier]={...keys[b.supplier],...b.key}; writeKeys(keys); clearCatalogCache(); return NextResponse.json({ok:true}); }
+ let b:any; try{ b=await req.json(); }catch{ return NextResponse.json({error:"Invalid request"},{status:400}); }
+ const db=readDB();
+ if(b.action==="saveKey"){
+   // Allowlist: sirf known suppliers/fields, prototype-pollution safe.
+   if(!SUPPLIERS.includes(b.supplier)) return NextResponse.json({error:"Unknown supplier"},{status:400});
+   const allowed=["apiKey","appKey","appSecret","accessToken","trackingId"] as const;
+   const clean:Record<string,string>={};
+   for(const f of allowed){ const v=cleanText(b.key?.[f],500); if(v) clean[f]=v; }
+   if(!Object.keys(clean).length) return NextResponse.json({error:"No key provided"},{status:400});
+   const keys=readKeys();
+   // Key paste hote hi Boss ka 25% (global profitPercent) us key ke saath
+   // stamp ho jata hai — us supplier ke har product par auto apply.
+   keys[b.supplier]={...keys[b.supplier],...clean,markupPercent:db.profitPercent};
+   writeKeys(keys); clearCatalogCache();
+   return NextResponse.json({ok:true,supplier:b.supplier,markupPercent:db.profitPercent}); }
  if(b.action==="testAll"){ const results=[]; for(const s of SUPPLIERS) results.push(await testSupplier(s));
    db.syncLogs.unshift({supplier:"all",message:results.map(r=>`${r.supplier}:${r.connected?"connected":"not connected"}`).join(", "),at:new Date().toISOString()});
    writeDB(db); return NextResponse.json({results}); }
@@ -51,13 +64,13 @@ export async function POST(req:Request){
    db.syncLogs.unshift({supplier:"all",message:`Live API sync: ${stats.total} products (${stats.sellable} sellable), storage products 0`,at:catalog.syncedAt});
    writeDB(db);
    return NextResponse.json({results:catalog.sources,total:stats.total,sellable:stats.sellable,unpriced:stats.unpriced,storageProducts:0,syncedAt:catalog.syncedAt}); }
- if(b.action==="applyProfit"){ db.profitPercent=b.percent|0;
+ if(b.action==="applyProfit"){ db.profitPercent=Math.min(500,Math.max(0,Number(b.percent)|0));
    const keys=readKeys(); let keysChanged=false;
    for(const s of SUPPLIERS){ if(keys[s]){ keys[s]={...keys[s],markupPercent:db.profitPercent}; keysChanged=true; } }
    if(keysChanged)writeKeys(keys); writeDB(db); clearCatalogCache();
    const catalog=await getLiveCatalog(true); const stats=catalogStats(catalog);
    return NextResponse.json({ok:true,profitPercent:db.profitPercent,count:stats.total,priced:stats.priced,unpriced:stats.unpriced,storageProducts:0}); }
- if(b.action==="addCoupon"){ db.coupons.unshift({code:String(b.code).toUpperCase(),percent:b.percent|0,active:true}); writeDB(db); return NextResponse.json({ok:true}); }
- if(b.action==="orderStatus"){ const o=db.orders.find(x=>x.id===b.id); if(o)o.status=b.status; writeDB(db); return NextResponse.json({ok:true}); }
+ if(b.action==="addCoupon"){ const code=cleanText(b.code,40).toUpperCase(); if(!code) return NextResponse.json({error:"Coupon code chahiye"},{status:400}); db.coupons.unshift({code,percent:Math.min(90,Math.max(1,Number(b.percent)|0||10)),active:true}); writeDB(db); return NextResponse.json({ok:true}); }
+ if(b.action==="orderStatus"){ const allowed=["pending","confirmed","shipped","delivered","cancelled"]; if(!allowed.includes(b.status)) return NextResponse.json({error:"Unknown status"},{status:400}); const o=db.orders.find(x=>x.id===b.id); if(o)o.status=b.status; writeDB(db); return NextResponse.json({ok:true}); }
  return NextResponse.json({error:"Unknown action"},{status:400});
 }

@@ -1,10 +1,10 @@
-import fs from "fs"; import path from "path";
+import fs from "fs"; import path from "path"; import crypto from "crypto";
 const DB = path.join(process.cwd(), "data", "db.json");
 const KEYS = path.join(process.cwd(), "data", "supplier-keys.json");
 // Product type is the live API shape. Products themselves are NEVER stored
 // here — they come from supplier/catalog APIs on every sync (lib/catalog.ts).
 export type Product = { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; rating:number; source:string; externalId?:string; active:boolean };
-export type Order = { id:string; items:{id:string;name:string;qty:number;priceCents:number;source?:string;externalId?:string}[]; totalCents:number; payment:"cod"|"bank"; status:string; name:string; phone:string; address:string; city:string; coupon?:string; createdAt:string };
+export type Order = { id:string; items:{id:string;name:string;qty:number;priceCents:number;source?:string;externalId?:string}[]; totalCents:number; shippingCents?:number; payment:"cod"|"bank"; status:string; name:string; phone:string; address:string; city:string; coupon?:string; createdAt:string };
 // Storage mein sirf zaroori data: orders, coupons, reviews, subscribers,
 // chhoti sync history aur profit setting. No products, no categories.
 export type DBShape = { orders:Order[]; coupons:{code:string;percent:number;active:boolean}[]; reviews:{productId:string;name:string;stars:number;text:string;createdAt:string}[]; subscribers:string[]; syncLogs:{supplier:string;message:string;at:string}[]; profitPercent:number };
@@ -12,19 +12,54 @@ const empty: DBShape = { orders:[], coupons:[], reviews:[], subscribers:[], sync
 function clean(raw:any): DBShape {
   // Purani db.json mein products/categories hon to yahan strip ho jate hain;
   // agli write par file se bhi hamesha ke liye nikal jate hain.
+  const pct = Number(raw?.profitPercent);
   return {
-    orders: Array.isArray(raw?.orders) ? raw.orders : [],
-    coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
-    reviews: Array.isArray(raw?.reviews) ? raw.reviews : [],
-    subscribers: Array.isArray(raw?.subscribers) ? raw.subscribers : [],
+    orders: Array.isArray(raw?.orders) ? raw.orders.slice(0,5000) : [],
+    coupons: Array.isArray(raw?.coupons) ? raw.coupons.slice(0,200) : [],
+    reviews: Array.isArray(raw?.reviews) ? raw.reviews.slice(0,5000) : [],
+    subscribers: Array.isArray(raw?.subscribers) ? raw.subscribers.slice(0,20000) : [],
     syncLogs: Array.isArray(raw?.syncLogs) ? raw.syncLogs.slice(0,50) : [],
-    profitPercent: Number.isFinite(raw?.profitPercent) ? raw.profitPercent : 25,
+    profitPercent: Number.isFinite(pct) ? Math.min(500, Math.max(0, pct)) : 25,
   };
 }
 export function readDB(): DBShape { try { return clean(JSON.parse(fs.readFileSync(DB,"utf8"))); } catch { return { ...structuredClone(empty), coupons:[{code:"WELCOME10",percent:10,active:true}] }; } }
-export function writeDB(db:DBShape){ fs.mkdirSync(path.dirname(DB),{recursive:true}); fs.writeFileSync(DB, JSON.stringify(clean(db),null,1)); }
+// Atomic write + owner-only permissions: orders mein customer PII hota hai,
+// supplier keys secret hain — dono files kabhi world/group readable nahi.
+function writePrivate(file:string, data:unknown){
+  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data,null,1), {mode:0o600});
+  fs.renameSync(tmp, file);
+  try { fs.chmodSync(file, 0o600); } catch {}
+}
+export function writeDB(db:DBShape){ try{ writePrivate(DB, clean(db)); }catch{ /* Cloudflare Workers: no persistent fs — orders/settings need D1/KV; never crash checkout */ } }
 export function publicProduct(p:Product){ const {costCents,externalId,source,...rest}=p; return rest; }
-export type SupplierKeys = Record<string,{apiKey?:string;appKey?:string;appSecret?:string;accessToken?:string;markupPercent?:number;autoPush?:boolean}>;
-export function readKeys(): SupplierKeys { try { return JSON.parse(fs.readFileSync(KEYS,"utf8")); } catch { return {}; } }
-export function writeKeys(k:SupplierKeys){ fs.mkdirSync(path.dirname(KEYS),{recursive:true}); fs.writeFileSync(KEYS, JSON.stringify(k,null,1), {mode:0o600}); }
-export function isAdmin(req:Request){ const pw = process.env.ADMIN_PASSWORD; return !!pw && req.headers.get("x-admin-password")===pw; }
+export type SupplierKeys = Record<string,{apiKey?:string;appKey?:string;appSecret?:string;accessToken?:string;trackingId?:string;markupPercent?:number;autoPush?:boolean}>;
+export function readKeys(): SupplierKeys {
+  let file:SupplierKeys={};
+  try { const k=JSON.parse(fs.readFileSync(KEYS,"utf8")); if(k && typeof k==="object" && !Array.isArray(k)) file=k; } catch {}
+  // Cloudflare Workers par fs persist nahi hota — wahan keys env secrets se
+  // aati hain (dashboard: Workers > museshop > Settings > Variables and
+  // Secrets). Env hamesha file par jeet-ta hai; values kabhi chat/GitHub nahi.
+  const e=process.env; const env:SupplierKeys={};
+  if(e.PRINTFUL_API_KEY) env.printful={apiKey:e.PRINTFUL_API_KEY};
+  if(e.PRINTIFY_API_KEY) env.printify={apiKey:e.PRINTIFY_API_KEY};
+  if(e.CJ_API_KEY) env.cj={apiKey:e.CJ_API_KEY};
+  if(e.ALIEXPRESS_APP_KEY||e.ALIEXPRESS_APP_SECRET) env.aliexpress={
+    appKey:e.ALIEXPRESS_APP_KEY, appSecret:e.ALIEXPRESS_APP_SECRET,
+    accessToken:e.ALIEXPRESS_ACCESS_TOKEN, trackingId:e.ALIEXPRESS_TRACKING_ID};
+  const out:SupplierKeys={...file};
+  for(const s of Object.keys(env)) out[s]={...(file[s]||{}),...env[s],markupPercent:25};
+  return out;
+}
+export function writeKeys(k:SupplierKeys){ try{ writePrivate(KEYS, k); }catch{ /* Workers: use env secrets */ } }
+export function isAdmin(req:Request){
+  const pw = process.env.ADMIN_PASSWORD;
+  const given = req.headers.get("x-admin-password") || "";
+  if(!pw || pw.length < 8 || !given) return false;
+  // Constant-time compare (length leak ke baghair hash compare).
+  const a = crypto.createHash("sha256").update(given).digest();
+  const b = crypto.createHash("sha256").update(pw).digest();
+  return crypto.timingSafeEqual(a,b);
+}
+export const cleanText = (v:unknown, max:number) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,max);

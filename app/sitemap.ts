@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next"; import { getLiveCatalog } from "@/lib/catalog";
 export const dynamic="force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
- const base=process.env.NEXT_PUBLIC_SITE_URL||"http://140.245.98.181:3000";
+ const base=process.env.NEXT_PUBLIC_SITE_URL||"https://museshop.omnitrade-agi.workers.dev";
  try{
   const catalog=await getLiveCatalog();
   const sellable=catalog.products.filter(p=>p.active&&p.priceCents>0).slice(0,500);

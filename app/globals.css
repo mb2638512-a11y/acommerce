@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@theme { --color-brand:#6d28d9; --color-brand2:#db2777; --font-sans: ui-sans-system, system-ui, sans-serif; }
+body { background:#faf9fc; color:#171321; font-family:var(--font-sans); }
+.glass { background:rgba(255,255,255,.82); backdrop-filter:blur(14px); }
+.grad { background:linear-gradient(120deg,#6d28d9,#db2777 55%,#f59e0b); }
+.grad-text { background:linear-gradient(120deg,#6d28d9,#db2777); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{scrollbar-width:none}

@@ -1,0 +1,3 @@
+import { NextResponse } from "next/server"; import { readDB, writeDB } from "@/lib/db";
+export async function GET(req:Request){ const pid=new URL(req.url).searchParams.get("productId"); return NextResponse.json({reviews:readDB().reviews.filter(r=>r.productId===pid)}); }
+export async function POST(req:Request){ const b=await req.json(); const db=readDB(); const r={productId:b.productId,name:b.name||"Customer",stars:Math.min(5,Math.max(1,b.stars|0)),text:String(b.text||"").slice(0,500),createdAt:new Date().toISOString()}; db.reviews.unshift(r); writeDB(db); return NextResponse.json({review:r}); }

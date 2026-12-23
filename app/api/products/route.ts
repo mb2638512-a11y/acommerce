@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { publicProduct } from "@/lib/db";
 import { searchLiveCatalog, getLiveProduct } from "@/lib/catalog";
 
-// Products storage se nahi: bounded catalog RAM cache se, bade catalog
-// (CJ/AliExpress 200M scale) server-side live search/pagination se —
+// Products storage se nahi: sirf AliExpress live search/pagination se (111M+ scale) server-side live search/pagination se —
 // sirf manga gaya page API se aata hai. Public response mein cost/source nahi.
 export async function GET(req:Request){
   const u=new URL(req.url);
@@ -11,16 +10,17 @@ export async function GET(req:Request){
   if(id){
     const {product,related}=await getLiveProduct(id);
     if(!product) return NextResponse.json({error:"Product not found"},{status:404});
-    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),live:true,storageProducts:0});
+    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
   }
   const result=await searchLiveCatalog({
     q:(u.searchParams.get("q")||"").slice(0,200),
     category:(u.searchParams.get("category")||"").slice(0,120),
+    categoryId:(u.searchParams.get("categoryId")||"").replace(/[^0-9]/g,"").slice(0,20),
     sort:u.searchParams.get("sort")||"featured",
     maxPrice:Math.max(0,Number(u.searchParams.get("maxPrice")||0)||0),
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
   });
   return NextResponse.json({...result,products:result.products.map(publicProduct),
-    live:true,storageProducts:0});
+    live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
 }

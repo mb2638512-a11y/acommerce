@@ -1,20 +1,38 @@
 # Museshop
 Boss ka apna online shop — Next.js + React + TypeScript + Tailwind + shadcn-style UI + Motion + Lucide.
 Full-stack, all devices (phone/tablet/desktop). Web app first; Android later.
+Live: https://museshop.omnitrade-agi.workers.dev (Cloudflare Workers)
+
+## Supplier — sirf AliExpress
+- Printful, Printify, CJ aur DummyJSON hata diye gaye hain. Sirf AliExpress hai.
+- 111M+ catalog storage/RAM mein sync nahi hota: search/feed page par
+  server-side live AliExpress API se sirf wahi page (max 50) aata hai.
+- Sell price = AliExpress cost + 25% munafa (Admin se change ho sakta hai).
+- Storage products: 0. Delivery charge customer se nahi; total sirf products.
+- Real-time auto-sync: product pages 60s RAM cache, categories 15min,
+  homepage/feed/search har 60s auto-refresh (tab wapas khulne par bhi),
+  product/order price fresh AliExpress API se verify. AliExpress catalog
+  webhook nahi deta, is liye short-interval live API polling hai.
+- Flash sale / voucher / hero / trust cards nahi — saaf Daraz/AliExpress style.
+
+## Keys (Boss paste karega, chat/GitHub kabhi nahi)
+Cloudflare dashboard → Workers & Pages → museshop → Settings →
+Variables and Secrets mein encrypted secrets:
+`ADMIN_PASSWORD`, `ALIEXPRESS_APP_KEY`, `ALIEXPRESS_APP_SECRET`,
+`ALIEXPRESS_ACCESS_TOKEN`, `ALIEXPRESS_TRACKING_ID`.
+Keys lagte hi AliExpress catalog live ho jayega; exact total API khud batayega.
 
 ## Features
-- Storefront: compact premium hero, one Filters button (category/price/sort), search, products APIs se LIVE (storage products 0; sirf RAM cache): DummyJSON catalog + Printful priced + Printify blueprints (inactive until Boss key/shop cost), real API categories, paginated Load-more
-- Product page: reviews, quantity, Buy Now, related products
-- Cart + checkout: ONE Cash on Delivery + ONE Bank transfer, coupon codes, free-shipping bar
+- Live search + suggestions, feed tabs, categories, one Filters button
+- Product page, reviews, quantity, Buy Now, related products
+- Cart + checkout: 1× Cash on Delivery + 1× Bank transfer (koi preselect nahi),
+  coupon, empty cart total $0
 - Order tracking, wishlist, newsletter
-- Admin (owner only): analytics, orders, profit rate (default 25% over cost), coupons
-- Dropshipping API backend: Printful, Printify, CJ Dropshipping, AliExpress (signed API). Products kabhi storage mein add nahi hote; har sync API se live, zero kharcha.
-  Owner pastes keys in Admin -> Dropshipping API; keys stored server-side only (`data/supplier-keys.json`, gitignored).
-  "Test all connected APIs" verifies each live connection; supplier search queries connected APIs.
+- Admin (owner only): AliExpress key/test, profit rate, coupons, orders, charts
+
+## Production note
+Cloudflare Workers par file storage persist nahi hoti — real orders/settings
+ke liye D1/KV lagana baaki hai. Products/API catalog is se mutasir nahi.
 
 ## Run
-npm install && npm run sync && ADMIN_PASSWORD=your-password npm run build && npm start
-## Oracle deploy
-See scripts/deploy-oracle.sh (separate `museshop` project dir + systemd service on the hub; apps never mixed).
-
-Live catalog: runtime `lib/catalog.ts` APIs se products lata hai (RAM cache, disk storage nahi). `npm run sync` sirf live API counts check + purani product storage cleanup hai. Storage mein sirf orders/coupons/reviews/subscribers/settings/keys. Sell price = cost + 25% profit (Admin se change). CJ key ke baad, AliExpress DS approval ke baad live hoga.
+npm install && npm run build

@@ -1,16 +1,7 @@
-// Museshop live API check — products storage mein add NAHI hote.
-// Ye script sirf APIs se counts verify karti hai aur purani product storage
-// (db.json ke products/categories + catalog-cache.json) saaf karti hai.
-// Asli catalog runtime par lib/catalog.ts APIs se live lata hai (RAM cache).
-// Zero kharcha: DummyJSON + Printful + Printify public catalog APIs free hain.
+// Museshop — sirf AliExpress. Products storage mein add NAHI hote.
+// Ye script sirf purani product storage saaf karti hai. Asli catalog
+// runtime par lib/catalog.ts AliExpress API se live lata hai (page-by-page).
 import fs from "fs"; import path from "path";
-
-async function getJSON(url) {
-  try { const r = await fetch(url, { headers: { "User-Agent": "Museshop/1.0" } });
-    return r.ok ? JSON.parse(await r.text()) : null; } catch { return null; }
-}
-
-// 1) Purani product storage cleanup — sirf zaroori data bachta hai.
 const dbPath = path.join("data", "db.json");
 let db = {};
 try { db = JSON.parse(fs.readFileSync(dbPath, "utf8")); } catch {}
@@ -28,21 +19,7 @@ fs.mkdirSync("data", { recursive: true });
 fs.writeFileSync(dbPath, JSON.stringify(clean, null, 1));
 let removedCache = false;
 try { fs.unlinkSync(path.join("data", "catalog-cache.json")); removedCache = true; } catch {}
-
-// 2) Live API counts (kuch save nahi hota).
-const [dj, pf, py] = await Promise.all([
-  getJSON("https://dummyjson.com/products?limit=0"),
-  getJSON("https://api.printful.com/products?category_id=277"),
-  getJSON("https://api.printify.com/v1/catalog/blueprints.json"),
-]);
-const report = {
-  live: true, storageProducts: 0, profitPercent: clean.profitPercent,
-  removedFromStorage: { products: removedProducts, categories: removedCategories, catalogCacheFile: removedCache },
-  sources: {
-    catalog: dj?.products?.length ?? 0,
-    printful: (pf?.result || []).filter(p => !p.is_discontinued).length,
-    printifyBlueprints: Array.isArray(py) ? py.length : 0,
-    cj: "Boss key ke baad live", aliexpress: "DS approval ke baad live",
-  },
-};
-console.log(JSON.stringify(report, null, 1));
+console.log(JSON.stringify({ live:true, supplier:"aliexpress-only", storageProducts:0,
+  profitPercent:clean.profitPercent,
+  removedFromStorage:{ products:removedProducts, categories:removedCategories, catalogCacheFile:removedCache },
+  note:"AliExpress keys Cloudflare secrets mein paste karne par 111M+ catalog live page-by-page aayega" }, null, 1));

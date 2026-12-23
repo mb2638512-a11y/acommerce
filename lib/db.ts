@@ -42,9 +42,6 @@ export function readKeys(): SupplierKeys {
   // aati hain (dashboard: Workers > museshop > Settings > Variables and
   // Secrets). Env hamesha file par jeet-ta hai; values kabhi chat/GitHub nahi.
   const e=process.env; const env:SupplierKeys={};
-  if(e.PRINTFUL_API_KEY) env.printful={apiKey:e.PRINTFUL_API_KEY};
-  if(e.PRINTIFY_API_KEY) env.printify={apiKey:e.PRINTIFY_API_KEY};
-  if(e.CJ_API_KEY) env.cj={apiKey:e.CJ_API_KEY};
   if(e.ALIEXPRESS_APP_KEY||e.ALIEXPRESS_APP_SECRET) env.aliexpress={
     appKey:e.ALIEXPRESS_APP_KEY, appSecret:e.ALIEXPRESS_APP_SECRET,
     accessToken:e.ALIEXPRESS_ACCESS_TOKEN, trackingId:e.ALIEXPRESS_TRACKING_ID};

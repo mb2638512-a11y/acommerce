@@ -1,4 +1,4 @@
-"use client"; import { useState } from "react"; import { Button } from "@/components/ui/button"; import { money } from "@/lib/utils";
+"use client"; import { useState } from "react"; import { Button } from "@/components/ui/button"; import { money } from "@/lib/utils"; import { BarChart, StatusPill } from "@/components/charts";
 const SUP=[{id:"printful",label:"Printful (US)",fields:[["apiKey","API token"]]},{id:"printify",label:"Printify (US)",fields:[["apiKey","API token"]]},{id:"cj",label:"CJ Dropshipping",fields:[["apiKey","API key"]]},{id:"aliexpress",label:"AliExpress",fields:[["appKey","App Key"],["appSecret","App Secret"],["accessToken","Access token (OAuth)"]]}];
 export default function Admin(){ const [pw,setPw]=useState(""); const [data,setData]=useState<any>(null); const [err,setErr]=useState(""); const [keys,setKeys]=useState<any>({}); const [results,setResults]=useState<any[]>([]); const [q,setQ]=useState(""); const [found,setFound]=useState<any[]>([]); const [profit,setProfit]=useState(40); const [coupon,setCoupon]=useState({code:"",percent:10});
  const call=async(body?:any)=>{ const r=await fetch("/api/admin",{method:body?"POST":"GET",headers:{"Content-Type":"application/json","x-admin-password":pw},body:body?JSON.stringify(body):undefined}); const d=await r.json(); if(!r.ok)throw new Error(d.error||"Failed"); return d; };
@@ -8,6 +8,17 @@ export default function Admin(){ const [pw,setPw]=useState(""); const [data,setD
  const revenue=data.orders.reduce((s:number,o:any)=>s+o.totalCents,0);
  return <div className="mt-5 space-y-5"><h1 className="text-2xl font-black">Museshop Admin</h1>
  <section className="grid grid-cols-2 md:grid-cols-4 gap-3">{[["Products",data.products.length],["Categories",data.categories.toLocaleString()],["Orders",data.orders.length],["Revenue",money(revenue)],["Subscribers",data.subscribers.length],["Coupons",data.coupons.length],["Low stock",data.products.filter((p:any)=>p.stock<10).length],["APIs connected",data.suppliers.filter((s:any)=>s.connected).length+"/4"]].map(([k,v])=><div key={k as string} className="bg-white rounded-2xl border p-4"><p className="text-xs text-zinc-500 font-bold uppercase">{k}</p><p className="text-2xl font-black mt-1">{v}</p></div>)}</section>
+ <section className="bg-white rounded-3xl border p-5"><h2 className="font-black text-lg">Backend Services — sab ek jagah, securely connected</h2>
+ <p className="text-sm text-zinc-500">Keys sirf is server par save hoti hain (chat/GitHub mein kabhi nahi). Har service yahan se manage karein.</p>
+ <div className="mt-4 grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{(data.services||[]).map((sv:any)=><div key={sv.name} className="border rounded-2xl p-4">
+  <div className="flex items-start justify-between gap-2"><p className="font-bold text-sm">{sv.name}</p><StatusPill status={sv.status}/></div>
+  <p className="text-[11px] uppercase tracking-wide text-violet-600 font-bold mt-1">{sv.type}</p><p className="text-xs text-zinc-500 mt-1">{sv.detail}</p></div>)}</div></section>
+ <section className="grid md:grid-cols-2 gap-4">
+  <BarChart title="Products by source (total ek jagah)" data={data.charts?.productsBySource||[]}/>
+  <BarChart title="Top categories" data={data.charts?.topCategories||[]}/>
+  <BarChart title="Orders by status" data={data.charts?.ordersByStatus||[]}/>
+  <BarChart title="Orders by payment" data={data.charts?.ordersByPayment||[]}/>
+ </section>
  <section className="bg-white rounded-3xl border p-5"><h2 className="font-black text-lg">Dropshipping API — paste your keys here</h2><p className="text-sm text-zinc-500">Keys stay on this server only. Never share them in chat.</p>
  <div className="mt-4 grid md:grid-cols-2 gap-4">{SUP.map(s=>{const st=data.suppliers.find((x:any)=>x.name===s.id); return <div key={s.id} className="border rounded-2xl p-4"><p className="font-bold">{s.label} <span className={`text-xs rounded-full px-2 py-0.5 ${st?.connected?"bg-emerald-100 text-emerald-700":"bg-zinc-100 text-zinc-500"}`}>{st?.connected?"key saved":"not connected"}</span></p>
  {s.fields.map(([f,label])=><input key={f} type="password" placeholder={label} value={keys[s.id]?.[f]||""} onChange={e=>setKeys({...keys,[s.id]:{...keys[s.id],[f]:e.target.value}})} className="mt-2 w-full h-10 rounded-xl border px-3 text-sm"/>)}

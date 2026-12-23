@@ -4,3 +4,5 @@ node_modules/
 data/db.json
 data/supplier-keys.json
 *.log
+data/catalog-cache.json
+tsconfig.tsbuildinfo

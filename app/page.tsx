@@ -2,10 +2,10 @@
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, Truck, ShieldCheck, BadgePercent } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
 export default function Home(){
- const [products,setProducts]=useState<any[]>([]); const [cats,setCats]=useState<string[]>([]); const [allCats,setAllCats]=useState(0);
+ const [products,setProducts]=useState<any[]>([]); const [total,setTotal]=useState(0); const [loadingMore,setLoadingMore]=useState(false); const [cats,setCats]=useState<string[]>([]); const [allCats,setAllCats]=useState(0);
  const [q,setQ]=useState(""); const [cat,setCat]=useState(""); const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [open,setOpen]=useState(false); const [email,setEmail]=useState(""); const [msg,setMsg]=useState("");
  const {add,wish,toggleWish}=useStore();
- useEffect(()=>{ const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&category=${cat}&sort=${sort}&maxPrice=${max}`).then(r=>r.json()).then(d=>{setProducts(d.products);setCats(d.categories);setAllCats(d.allCategories);}); },250); return ()=>clearTimeout(t); },[q,cat,sort,max]);
+ useEffect(()=>{ const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&maxPrice=${max}&limit=48&offset=0`).then(r=>r.json()).then(d=>{setProducts(d.products);setTotal(d.total);setCats(d.categories);setAllCats(d.allCategories);}); },250); return ()=>clearTimeout(t); },[q,cat,sort,max]);
  const chips=useMemo(()=>[cat&&`Category: ${cat}`,max&&`Under $${max}`,sort!=="featured"&&`Sort: ${sort}`].filter(Boolean),[cat,max,sort]);
  return <div>
   <section className="mt-3 rounded-3xl grad text-white px-5 py-6 sm:px-8 sm:py-8 shadow-xl shadow-fuchsia-500/20">
@@ -19,7 +19,7 @@ export default function Home(){
   </section>
   {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">{chips.map((c:any)=><span key={c} className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold">{c}</span>)}<button className="text-xs underline" onClick={()=>{setCat("");setMax(0);setSort("featured");}}>Clear all</button></div>}
   <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar pb-1">{["",...cats].map(c=><button key={c||"all"} onClick={()=>setCat(c)} className={`shrink-0 rounded-full px-4 h-9 text-sm font-semibold border ${cat===c?"grad text-white border-transparent":"bg-white border-violet-100"}`}>{c||"All"}</button>)}</div>
-  <p className="mt-3 text-sm text-zinc-500">{products.length} products</p>
+  <p className="mt-3 text-sm text-zinc-500">Showing {products.length} of {total.toLocaleString()} products</p>
   <section className="mt-2 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
    {products.map((p,i)=><motion.article key={p.id} initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:Math.min(i*0.02,0.4)}} className="bg-white rounded-3xl border border-violet-50 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition overflow-hidden">
     <Link href={`/product/${p.id}`} className="relative block aspect-square bg-zinc-50"><img src={p.imageUrl} alt={p.name} loading="lazy" className="absolute inset-0 w-full h-full object-cover"/>
@@ -32,6 +32,7 @@ export default function Home(){
     <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="h-8 w-9 grid place-items-center rounded-full border border-violet-100"><Heart size={16} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button></div></div>
    </motion.article>)}
   </section>
+  {products.length<total&&<div className="mt-8 text-center"><Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{setLoadingMore(true); const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&maxPrice=${max}&limit=48&offset=${products.length}`)).json(); setProducts(p=>[...p,...d.products]); setTotal(d.total); setLoadingMore(false);}}>{loadingMore?"Loading…":`Load more (${(total-products.length).toLocaleString()} left)`}</Button></div>}
   {products.length===0&&<p className="py-16 text-center text-zinc-500">No products found. Try another search.</p>}
   <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8"><h2 className="text-xl font-black">Get offers first</h2><p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
    <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault(); const r=await fetch("/api/newsletter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})}); setMsg(r.ok?"Subscribed. Welcome to Museshop!":"Enter a valid email.");}}>
@@ -42,7 +43,7 @@ export default function Home(){
    <h3 className="mt-6 font-bold text-sm">Max price {max?`$${max}`:""}</h3><input type="range" min={0} max={2000} step={10} value={max} onChange={e=>setMax(+e.target.value)} className="w-full accent-violet-600"/>
    <h3 className="mt-6 font-bold text-sm">Sort</h3><select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="rating">Top rated</option></select>
    <p className="mt-6 text-xs text-zinc-500">Browse all {allCats.toLocaleString()} Museshop categories from search — every department is indexed.</p>
-   <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show {products.length} products</Button>
+   <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show {total.toLocaleString()} products</Button>
   </motion.aside></div>}
  </div>;
 }

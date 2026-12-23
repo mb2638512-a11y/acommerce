@@ -34,7 +34,7 @@ function upsert(items: Partial<Product>[], supplier: string) {
     const markup = readKeys()[supplier]?.markupPercent ?? db.profitPercent;
     const row: Product = { id, name: it.name, description: it.description || it.name, category: it.category || supplier, costCents: cost,
       priceCents: cost ? Math.round(cost * (1 + markup / 100)) : (it.priceCents || 0), compareAtCents: 0, stock: it.stock ?? 99,
-      sku: it.sku || id.toUpperCase(), imageUrl: it.imageUrl || "", rating: it.rating || 4.5, source: supplier, externalId: it.externalId, active: true };
+      sku: it.sku || id.toUpperCase(), imageUrl: it.imageUrl || "", rating: it.rating || 4.5, source: supplier, externalId: it.externalId, active: (it as any).active ?? true };
     row.compareAtCents = Math.round(row.priceCents * 1.25);
     const i = db.products.findIndex(p => p.id === id);
     if (i >= 0) { db.products[i] = { ...db.products[i], ...row }; updated++; } else { db.products.push(row); added++; }
@@ -45,29 +45,53 @@ function upsert(items: Partial<Product>[], supplier: string) {
 export async function syncSupplier(s: Supplier) {
   const k = readKeys()[s] || {};
   if (s === "printful") {
-    if (!k.apiKey) return { supplier: s, connected: false, error: "No API key saved — Boss Admin mein paste karein" };
+    // Full public catalog (category 277 = All products) with real variant
+    // costs — works before Boss pastes his key; key adds order push later.
+    const cats = await j("https://api.printful.com/categories", {});
+    const catTitle = new Map<number,string>((cats.data?.result?.categories || []).map((c: any) => [c.id, c.title]));
+    const all = await j("https://api.printful.com/products?category_id=277", {});
+    const list = (all.data?.result || []).filter((p: any) => !p.is_discontinued);
+    if (!list.length) return { supplier: s, connected: false, error: "Printful catalog unreachable" };
     const items: Partial<Product>[] = [];
-    for (let offset = 0; offset < 1000; offset += 100) {
-      const r = await j(`https://api.printful.com/products?offset=${offset}&limit=100`, { headers: { Authorization: `Bearer ${k.apiKey}` } });
-      const list = r.data?.result || []; if (!list.length) break;
-      for (const p of list) items.push({ externalId: String(p.id), name: p.title, description: p.description || p.title, category: p.type_name || "printful", imageUrl: p.image, costCents: 0 });
-      if (list.length < 100) break;
-    }
-    return { connected: true, ...upsert(items, s) };
+    let i = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (i < list.length) {
+        const p = list[i++];
+        const d = await j(`https://api.printful.com/products/${p.id}`, {});
+        const variants = (d.data?.result?.variants || []).filter((v: any) => parseFloat(v.price) > 0);
+        if (!variants.length) continue;
+        items.push({ externalId: String(p.id), name: p.title, description: (p.description || p.title).replace(/<[^>]+>/g, "").slice(0, 600),
+          category: catTitle.get(p.main_category_id) || "Print-on-Demand", imageUrl: p.image,
+          costCents: Math.round(Math.min(...variants.map((v: any) => parseFloat(v.price))) * 100) });
+      }
+    }));
+    return { connected: true, detail: `Printful catalog ${items.length} priced products synced`, ...upsert(items, s) };
   }
   if (s === "printify") {
-    if (!k.apiKey) return { supplier: s, connected: false, error: "No API key saved — Boss Admin mein paste karein" };
-    const shops = await j("https://api.printify.com/v1/shops.json", { headers: { Authorization: `Bearer ${k.apiKey}` } });
-    const items: Partial<Product>[] = [];
-    for (const shop of (Array.isArray(shops.data) ? shops.data : [])) {
-      for (let page = 1; page <= 20; page++) {
-        const r = await j(`https://api.printify.com/v1/shops/${shop.id}/products.json?limit=50&page=${page}`, { headers: { Authorization: `Bearer ${k.apiKey}` } });
-        const list = r.data?.data || []; if (!list.length) break;
-        for (const p of list) items.push({ externalId: p.id, name: p.title, description: (p.description || p.title).replace(/<[^>]+>/g, ""), category: "printify", imageUrl: p.images?.[0]?.src || "", costCents: p.variants?.[0]?.cost || 0, priceCents: p.variants?.[0]?.price || 0 });
-        if (list.length < 50) break;
+    if (k.apiKey) {
+      // Boss's own shop products carry real cost/price — sync those active.
+      const shops = await j("https://api.printify.com/v1/shops.json", { headers: { Authorization: `Bearer ${k.apiKey}` } });
+      const items: Partial<Product>[] = [];
+      for (const shop of (Array.isArray(shops.data) ? shops.data : [])) {
+        for (let page = 1; page <= 100; page++) {
+          const r = await j(`https://api.printify.com/v1/shops/${shop.id}/products.json?limit=50&page=${page}`, { headers: { Authorization: `Bearer ${k.apiKey}` } });
+          const list = r.data?.data || []; if (!list.length) break;
+          for (const p of list) items.push({ externalId: p.id, name: p.title, description: (p.description || p.title).replace(/<[^>]+>/g, ""), category: "printify", imageUrl: p.images?.[0]?.src || "", costCents: p.variants?.[0]?.cost || 0, priceCents: p.variants?.[0]?.price || 0 });
+          if (list.length < 50) break;
+        }
       }
+      if (items.length) return { connected: true, detail: `Printify shop ${items.length} products synced`, ...upsert(items, s) };
     }
-    return { connected: true, ...upsert(items, s) };
+    // No key / empty shop: import the full public blueprint catalog.
+    // Printify publishes no blueprint cost, so these stay inactive at
+    // price 0 (no invented price) until Boss's key + shop sync prices them.
+    const r = await j("https://api.printify.com/v1/catalog/blueprints.json", {});
+    const list = Array.isArray(r.data) ? r.data : [];
+    if (!list.length) return { supplier: s, connected: false, error: "Printify catalog unreachable" };
+    const items = list.map((b: any) => ({ externalId: String(b.id), name: b.brand ? `${b.title} — ${b.brand}` : b.title,
+      description: (b.description || b.title).replace(/<[^>]+>/g, "").slice(0, 600), category: "Print-on-Demand",
+      imageUrl: b.images?.[0] || "", costCents: 0, priceCents: 0, stock: 0, active: false } as Partial<Product>));
+    return { connected: !!k.apiKey, detail: `Printify catalog ${items.length} blueprints imported (inactive — cost needs Boss key/shop)`, ...upsert(items, s) };
   }
   if (s === "cj") {
     if (!k.apiKey) return { supplier: s, connected: false, error: "No API key saved" };

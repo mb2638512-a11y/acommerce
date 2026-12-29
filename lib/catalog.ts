@@ -71,7 +71,7 @@ function aliSign(params:Record<string,string>,secret:string){
   const base=Object.keys(params).sort().map(x=>x+params[x]).join("");
   return crypto.createHash("md5").update(secret+base+secret).digest("hex").toUpperCase();
 }
-async function aliCall(method:string, extra:Record<string,string>){
+export async function aliCall(method:string, extra:Record<string,string>){
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret) return null;
   const params:Record<string,string>={method,app_key:k.appKey,
@@ -191,12 +191,24 @@ export async function getLiveProduct(id:string){
     if(pid){
       const r=await aliCall("aliexpress.ds.product.get",{product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"});
       const res=r?.data?.aliexpress_ds_product_get_response?.result||r?.data?.result;
-      const base=res?.ae_item_base_info_dto; const skus=res?.ae_item_sku_info_dtos||[];
-      const prices=skus.map((x:any)=>moneyCents(x.offer_sale_price??x.sku_price)).filter((x:number)=>x>0);
-      const img=String(res?.ae_multimedia_info_dto?.image_urls||base?.image_urls||"").split(/[;,]/)[0]||"";
-      const found=base?aliRow({itemId:base.product_id||pid,title:base.subject,
-        targetSalePrice:prices.length?Math.min(...prices)/100:0,itemMainPic:img,
-        score:base.avg_evaluation_rating}):null;
+      const base=res?.ae_item_base_info_dto; const skus=(res?.ae_item_sku_info_dtos||[])
+        .map((x:any)=>({...x,_cents:moneyCents(x.offer_sale_price??x.sku_price),
+          _stock:Number(x.sku_available_stock??x.s_k_u_available_stock)||0}))
+        .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
+      const best=skus.find((x:any)=>x._stock>0)||skus[0];
+      const images=String(res?.ae_multimedia_info_dto?.image_urls||base?.image_urls||"")
+        .split(/[;,]/).map((x:string)=>x.trim()).filter(Boolean);
+      const desc=String(base?.mobile_detail||base?.detail||"")
+        .replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,1500);
+      const found=base?{...aliRow({itemId:base.product_id||pid,title:base.subject,
+        targetSalePrice:best?best._cents/100:0,itemMainPic:images[0]||"",
+        score:base.avg_evaluation_rating}),
+        description:desc||base.subject||"", images,
+        stock:skus.reduce((sum:number,x:any)=>sum+x._stock,0)||99,
+        soldCount:Number(base.sales_count)||undefined,
+        deliveryDays:res?.logistics_info_dto?.delivery_time?String(res.logistics_info_dto.delivery_time):undefined,
+        skuId:best?.sku_id?String(best.sku_id):undefined,
+        skuAttr:best?.sku_attr?String(best.sku_attr):undefined}:null;
       const okFound=found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`)?found:null;
       if(okFound) product=okFound;
     }

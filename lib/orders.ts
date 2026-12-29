@@ -4,29 +4,45 @@ import { readDB, writeDB, type Order } from "./db";
 // Local dev / D1 na ho to file fallback (data/db.json) — checkout kabhi crash nahi.
 // Table pehli use par khud ban jata hai (CREATE TABLE IF NOT EXISTS).
 
-type D1 = { prepare(sql: string): any };
-let d1Ready: Promise<D1 | null> | null = null;
+type D1 = { prepare(sql: string): any; batch?: (stmts: any[]) => Promise<any> };
+let d1Binding: D1 | null = null;
+let ordersTableReady: Promise<boolean> | null = null;
+
+// Sirf binding, koi DDL nahi — cache hot path isay use karta hai.
+// Null cache nahi hota: pehli call context ke baghair ho jaye to agli
+// call dobara try kare, warna poora isolate hamesha MISS rehta.
+export async function getD1Raw(): Promise<D1 | null> {
+  if (d1Binding) return d1Binding;
+  try {
+    const mod = await import("@opennextjs/cloudflare");
+    const db = mod.getCloudflareContext()?.env?.DB;
+    if (!db?.prepare) return null;
+    d1Binding = db as D1;
+    return d1Binding;
+  } catch { return null; }
+}
 
 export async function getD1(): Promise<D1 | null> {
-  if (!d1Ready) d1Ready = (async () => {
+  const db = await getD1Raw();
+  if (!db) return null;
+  if (!ordersTableReady) ordersTableReady = (async () => {
     try {
-      const mod = await import("@opennextjs/cloudflare");
-      const db = mod.getCloudflareContext()?.env?.DB;
-      if (!db?.prepare) return null;
-      await db.prepare(`CREATE TABLE IF NOT EXISTS orders (
+      const stmts = [db.prepare(`CREATE TABLE IF NOT EXISTS orders (
         id TEXT PRIMARY KEY, items TEXT NOT NULL, total_cents INTEGER NOT NULL,
         payment TEXT NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL,
         phone TEXT NOT NULL, address TEXT NOT NULL, city TEXT, country TEXT,
         coupon TEXT, supplier_order_id TEXT, tracking_number TEXT,
-        tracking_status TEXT, freight_cents INTEGER, created_at TEXT NOT NULL)`).run();
-      // Migration-safe: purani table mein naye columns add (already hon to ignore).
+        tracking_status TEXT, freight_cents INTEGER, created_at TEXT NOT NULL)`)];
+      // Migration-safe columns: batch mein ek fail ho to alag try neeche.
+      if (db.batch) { try { await db.batch(stmts); } catch { await stmts[0].run(); } }
+      else await stmts[0].run();
       for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT"]) {
         try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
       }
-      return db as D1;
-    } catch { return null; }
+      return true;
+    } catch { ordersTableReady = null; return false; }
   })();
-  return d1Ready;
+  return (await ordersTableReady) ? db : null;
 }
 
 const rowToOrder = (r: any): Order => ({

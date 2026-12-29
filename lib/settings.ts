@@ -29,7 +29,12 @@ const clampSettings = (s: any): StoreSettings => ({
 });
 
 let cache: { at: number; settings: StoreSettings } | null = null;
+let tablesReady: Promise<any> | null = null;
 async function tables() {
+  if (!tablesReady) tablesReady = tablesInner().then(db => { if (!db) tablesReady = null; return db; });
+  return tablesReady;
+}
+async function tablesInner() {
   const db = await getD1();
   if (!db) return null;
   try {

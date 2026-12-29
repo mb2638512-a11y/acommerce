@@ -7,7 +7,12 @@ import { readDB, writeDB, cleanText } from "./db";
 export type Question = { id: string; productId: string; name: string;
   question: string; answer?: string; createdAt: string; answeredAt?: string };
 
+let tableReady: Promise<any> | null = null;
 async function table() {
+  if (!tableReady) tableReady = tableInner().then(db => { if (!db) tableReady = null; return db; });
+  return tableReady;
+}
+async function tableInner() {
   const db = await getD1();
   if (!db) return null;
   try {

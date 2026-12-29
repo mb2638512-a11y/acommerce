@@ -5,7 +5,7 @@
 // Khaali/error jawab cache nahi hota. Detail/admin/checkout/order yahan
 // kabhi nahi aate. D1 fail ho to seedha producer (supplier) fallback.
 // Qeemat cache mein purani ho sakti hai; order par server live verify karta hai.
-import { getD1 } from "./orders";
+import { getD1Raw } from "./orders";
 
 type Produced = { body: unknown; status?: number; cacheable?: boolean };
 
@@ -22,10 +22,12 @@ async function ensureTable(db: any): Promise<boolean> {
   if (!tableReady) {
     tableReady = (async () => {
       try {
-        await db.prepare(`CREATE TABLE IF NOT EXISTS api_cache (
-          key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at INTEGER NOT NULL)`).run();
-        await db.prepare(
-          "CREATE INDEX IF NOT EXISTS api_cache_updated_idx ON api_cache(updated_at)").run();
+        const stmts = [
+          db.prepare(`CREATE TABLE IF NOT EXISTS api_cache (
+            key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at INTEGER NOT NULL)`),
+          db.prepare("CREATE INDEX IF NOT EXISTS api_cache_updated_idx ON api_cache(updated_at)"),
+        ];
+        if (db.batch) await db.batch(stmts); else for (const st of stmts) await st.run();
         return true;
       } catch { tableReady = null; return false; }
     })();
@@ -68,7 +70,7 @@ export async function warmCache(
     const produced = await produceOnce(key, produce);
     if (produced.cacheable === false || (produced.status ?? 200) !== 200) return false;
     let db: any = null;
-    try { db = await getD1(); if (db && !(await ensureTable(db))) db = null; } catch { db = null; }
+    try { db = await getD1Raw(); if (db && !(await ensureTable(db))) db = null; } catch { db = null; }
     await store(db, key, produced);
     lastRefresh.set(key, Date.now());
     return true;
@@ -85,13 +87,15 @@ function remember(key: string, at: number, json: string) {
   memory.set(key, { at, json });
 }
 
-async function store(db: any, key: string, produced: Produced) {
-  if (produced.cacheable === false || (produced.status ?? 200) !== 200) return;
+// Wapas short error code ya null — live debug header ke liye, secret kabhi nahi.
+async function store(db: any, key: string, produced: Produced): Promise<string | null> {
+  if (produced.cacheable === false) return "not-cacheable";
+  if ((produced.status ?? 200) !== 200) return "bad-status";
   const json = JSON.stringify(produced.body);
-  if (!json || json.length > MAX_JSON_BYTES) return;
+  if (!json || json.length > MAX_JSON_BYTES) return "too-big";
   const now = Date.now();
   remember(key, now, json);
-  if (!db) return;
+  if (!db) return "no-binding";
   try {
     await db.prepare(
       "INSERT INTO api_cache (key,json,updated_at) VALUES (?,?,?) " +
@@ -101,7 +105,8 @@ async function store(db: any, key: string, produced: Produced) {
     if (Math.random() < 0.05)
       await db.prepare("DELETE FROM api_cache WHERE updated_at < ?")
         .bind(now - 86_400_000).run().catch(() => {});
-  } catch { /* cache fail ho to store band nahi hona chahiye */ }
+    return null;
+  } catch { return "store-fail"; /* cache fail ho to store band nahi hona chahiye */ }
 }
 
 function produceOnce(key: string, produce: () => Promise<Produced>): Promise<Produced> {
@@ -120,54 +125,72 @@ function refreshInBackground(db: any, key: string, produce: () => Promise<Produc
   void waitUntil(produceOnce(key, produce).then(p => store(db, key, p)));
 }
 
-function respond(json: string, state: string, status = 200) {
-  return new Response(json, { status, headers: { ...CLIENT_HEADERS, "x-ms-cache": state } });
+function respond(json: string, state: string, status = 200, err?: string | null, startedAt?: number) {
+  const headers: Record<string, string> = { ...CLIENT_HEADERS, "x-ms-cache": state };
+  if (err) headers["x-ms-cache-error"] = err;
+  if (startedAt) headers["x-ms-cache-ms"] = String(Date.now() - startedAt);
+  return new Response(json, { status, headers });
 }
 
 export async function d1CachedJson(
   req: Request,
   produce: () => Promise<Produced>,
 ): Promise<Response> {
+  const startedAt = Date.now();
   const key = cacheKey(req);
-  const now = Date.now();
+  const now = startedAt;
+  let err: string | null = null;
 
   const mem = memory.get(key);
-  if (mem && now - mem.at < FRESH_MS) return respond(mem.json, "D1-HIT");
+  if (mem && now - mem.at < FRESH_MS) return respond(mem.json, "D1-HIT", 200, null, startedAt);
 
   let db: any = null;
   let staleJson: string | null = null;
   try {
-    db = await getD1();
-    if (db && await ensureTable(db)) {
-      const row = await db.prepare(
+    db = await getD1Raw();
+    if (!db) err = "no-binding";
+    else {
+      // Pehle SELECT: table maujood ho to DDL round-trips bilkul nahi.
+      // Sirf "no such table" par create karke dobara select.
+      const select = () => db.prepare(
         "SELECT json, updated_at FROM api_cache WHERE key = ?").bind(key).first();
+      let row: any = null;
+      try { row = await select(); }
+      catch {
+        if (await ensureTable(db)) row = await select().catch(() => null);
+        else err = "table-fail";
+      }
       if (row?.json) {
         const age = now - Number(row.updated_at || 0);
         if (age < MAX_AGE_MS) {
           remember(key, Number(row.updated_at), row.json);
           if (age >= FRESH_MS) refreshInBackground(db, key, produce);
-          return respond(row.json, age < FRESH_MS ? "D1-HIT" : "D1-STALE");
+          return respond(row.json, age < FRESH_MS ? "D1-HIT" : "D1-STALE", 200, null, startedAt);
         }
         staleJson = row.json; // 10 minute se purana: naya lao, fail ho to yahi
       }
-    } else db = null;
-  } catch { db = null; /* D1 fail: supplier fallback neeche */ }
+    }
+  } catch { err = err || "select-fail"; db = db || null; }
 
   // D1 na mile lekin memory mein 10 minute ke andar ka jawab ho to wahi.
   if (!db && mem && now - mem.at < MAX_AGE_MS) {
     refreshInBackground(null, key, produce);
-    return respond(mem.json, "D1-STALE");
+    return respond(mem.json, "D1-STALE", 200, err, startedAt);
   }
 
   try {
     const produced = await produceOnce(key, produce);
     if (produced.cacheable === false && staleJson)
-      return respond(staleJson, "D1-STALE"); // khaali naya purane achay ko na mare
-    await waitUntil(store(db, key, produced));
-    return respond(JSON.stringify(produced.body), "MISS", produced.status ?? 200);
+      return respond(staleJson, "D1-STALE", 200, "not-cacheable", startedAt);
+    // MISS par store await karo: supplier ke seconds ke samne ek D1 write
+    // sasta hai, aur agli call ka HIT pakka ho jata hai (waitUntil par
+    // bharosa nahi — isolate mar jaye to save reh jata tha).
+    const storeErr = await store(db, key, produced);
+    return respond(JSON.stringify(produced.body), "MISS", produced.status ?? 200,
+      storeErr || err, startedAt);
   } catch (e) {
-    if (staleJson) return respond(staleJson, "D1-STALE");
-    if (mem) return respond(mem.json, "D1-STALE");
+    if (staleJson) return respond(staleJson, "D1-STALE", 200, "produce-fail", startedAt);
+    if (mem) return respond(mem.json, "D1-STALE", 200, "produce-fail", startedAt);
     throw e;
   }
 }

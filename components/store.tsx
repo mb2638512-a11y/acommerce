@@ -153,7 +153,16 @@ export function StoreProvider({children}:{children:React.ReactNode}){
    setTimeout(()=>setToasts(t=>t.filter(x=>x.id!==id)),2600); };
  useEffect(()=>{ setCart(load("ms-cart",[])); setWish(load("ms-wish",[]));
    setWishItems(load("ms-wish-items",[])); setSaved(load("ms-saved-later",[]));
-   setCompare(load("ms-compare",[])); },[]);
+   const cmp=load("ms-compare",[]); setCompare(cmp);
+   // Compare ki purani saved qeemat nahi chalegi (rate audit): asal
+   // qeemat dobara la kar wahi dikhao jo detail par hai.
+   if(Array.isArray(cmp)&&cmp.length) Promise.all(cmp.map((c:any)=>
+     fetch(`/api/products?id=${encodeURIComponent(c.id)}`).then(r=>r.json())
+       .then(d=>d.product?{...c,priceCents:d.product.priceCents,
+         compareAtCents:d.product.compareAtCents,rating:d.product.rating,
+         soldCount:d.product.soldCount}:c).catch(()=>c)))
+     .then(fresh=>setCompare((cur:any[])=>cur.map(c=>
+       fresh.find((f:any)=>f.id===c.id)||c))); },[]);
  useEffect(()=>{ try{localStorage.setItem("ms-cart",JSON.stringify(cart));
    localStorage.setItem("ms-wish",JSON.stringify(wish));
    localStorage.setItem("ms-wish-items",JSON.stringify(wishItems));

@@ -21,7 +21,16 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
   const t=setTimeout(()=>{ fetch("/api/checkout/quote",{method:"POST",
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({country:f.country,items:cart})})
-   .then(r=>r.json()).then(d=>{if(live){setQuote(d.error?null:d);setQuoteLoading(false);}})
+   .then(r=>r.json()).then(d=>{if(live){setQuote(d.error?null:d);setQuoteLoading(false);
+     // Quote ki qeemat hi cart lines par bhi — summary aur lines mein
+     // alag rate kabhi nahi (rate audit).
+     if(d.items?.length) setCart((cur:any[])=>{ let changed=false;
+       const next=cur.map((ci:any)=>{ const q=d.items.find((x:any)=>
+         x.id===ci.id&&(!ci.skuId||!x.skuId||x.skuId===ci.skuId));
+         if(q&&q.priceCents>0&&q.priceCents!==ci.priceCents){
+           changed=true; return {...ci,priceCents:q.priceCents}; }
+         return ci; });
+       return changed?next:cur; }); }})
    .catch(()=>{if(live){setQuote(null);setQuoteLoading(false);}}); },400);
   return ()=>{live=false;clearTimeout(t);}; },[cartKey,f.country,done]);
  const shipText=shipLoading?"Checking delivery time…":ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Delivery time confirmed after order";

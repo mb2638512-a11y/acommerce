@@ -83,9 +83,13 @@ export function priceProduct(costCents: number, originalCostCents = 0,
   // Pehle detail par asal freight jud kar qeemat feed se 5-6 guna ho jati
   // thi (softball feed Rs 689, detail Rs 4,009).
   const hasActual = opts.freightCents != null && Number.isFinite(opts.freightCents);
+  // Category par freight estimate NAHI badalta (rate audit 2026-12-30):
+  // feed par top category (heavy) aur detail par sub category (light)
+  // aati thi, estimate farq se ek hi product ki qeemat har surface par
+  // alag ho jati thi. Estimate sirf cost se — har jagah ek rate.
   const freight = hasActual ? Math.max(0, Math.round(opts.freightCents!))
-    : estimateFreightCents(cost, opts.category || "", s);
-  const priceFreight = estimateFreightCents(cost, opts.category || "", s);
+    : estimateFreightCents(cost, "", s);
+  const priceFreight = estimateFreightCents(cost, "", s);
   const denom = Math.max(0.1, 1 - margin / 100 - s.paymentFeePercent / 100);
   let price = psychRoundUp(Math.ceil((cost + priceFreight) / denom));
   // Cap: supplier original se upar kabhi nahi. Cap lage to neeche wala

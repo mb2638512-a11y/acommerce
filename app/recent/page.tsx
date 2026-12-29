@@ -13,6 +13,14 @@ export default function Recent(){
   try{ list=uniqProducts(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]")); }
   catch{}
   setViewed(list);
+  // Purani saved qeemat nahi: asal qeemat dobara la kar detail wali
+  // hi dikhao, local history bhi update (rate audit 2026-12-30).
+  if(list.length) Promise.all(list.map((v:any)=>
+    fetch(`/api/products?id=${encodeURIComponent(v.id)}`).then(r=>r.json())
+      .then(d=>d.product?{...v,priceCents:d.product.priceCents,
+        compareAtCents:d.product.compareAtCents}:v).catch(()=>v)))
+    .then(fresh=>{ setViewed(fresh);
+      try{localStorage.setItem("ms-recent-viewed",JSON.stringify(fresh));}catch{} });
   const first=list[0]; if(!first) return;
   const kw=(first.category&&first.category!=="Museshop")
     ?first.category:(first.name||"").split(/\s+/).slice(0,3).join(" ");

@@ -23,7 +23,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   :<div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6 animate-pulse" aria-label="Loading product">
     <div className="aspect-square bg-zinc-100 rounded-2xl"/><div className="space-y-3"><div className="h-4 w-1/4 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded"/><div className="h-4 w-1/2 bg-zinc-100 rounded"/><div className="h-10 w-1/3 bg-zinc-100 rounded"/><div className="h-11 w-full bg-zinc-100 rounded-full"/></div></div>;
  const priceCents=variant?.priceCents||p.priceCents;
- const cartItem={...p,priceCents,...(variant?{skuId:variant.skuId,variantLabel:variant.label}:{})};
+ const cartItem={...p,priceCents,...(variant?{skuId:variant.skuId,variantLabel:variant.label}:{skuId:undefined})};
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const priceDropped=savedPrice&&p.priceCents<savedPrice;
  const share=async()=>{ const url=window.location.href;
@@ -61,7 +61,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
   <p className={`mt-3 text-zinc-600 leading-relaxed break-words ${descMore?"":"line-clamp-4"}`}>{p.description}</p>
   {(p.description||"").length>220&&<button onClick={()=>setDescMore(!descMore)} className="mt-1 text-sm font-black text-violet-700 underline">{descMore?"See less":"See more"}</button>}
-  <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{fmt(priceCents)}</span>{p.compareAtCents>p.priceCents&&<><s className="text-zinc-400">{fmt(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span></>}
+  <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{fmt(priceCents)}</span>{p.compareAtCents>priceCents&&<><s className="text-zinc-400">{fmt(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-priceCents/p.compareAtCents)*100)}%</span></>}
   <span className="ml-auto flex gap-2">
    <button aria-label="Share product" onClick={share} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100">
     {shared?<Check size={18} className="text-emerald-600"/>:<Share2 size={18} className="text-zinc-500"/>}</button>
@@ -74,7 +74,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   {(p.variants||[]).length>1&&<div className="mt-5"><p className="font-bold text-sm mb-2">Choose an option{variant?`: ${variant.label}`:""}</p>
    <div className="flex flex-wrap gap-2">{p.variants.map((v:any,i:number)=>
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
-     className={`rounded-full px-3 min-h-10 py-1.5 text-xs font-semibold border disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
+     className={`rounded-full px-3 min-h-10 py-1.5 text-xs font-semibold border disabled:opacity-40 ${variant?.skuId===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
      {v.imageUrl&&<img src={thumb(v.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
      {v.label} · {fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
   <div className="mt-5 flex flex-wrap items-center gap-2.5"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
@@ -208,7 +208,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <div className="mt-3 flex items-center gap-3 flex-wrap">
     <p className="font-black">Total: {fmt(priceCents*qty+related.slice(0,2)
       .filter((r:any)=>bundle.includes(r.id)).reduce((sum:number,r:any)=>sum+r.priceCents,0))}</p>
-    <Button onClick={()=>{ add(p,qty,false);
+    <Button onClick={()=>{ add(cartItem,qty,false);
       related.slice(0,2).filter((r:any)=>bundle.includes(r.id)).forEach((r:any)=>add(r,1,false));
       toast("Added to cart"); }}>Add selected to cart</Button>
    </div></section>}
@@ -244,7 +244,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      <div className="mt-2 grid grid-cols-3 gap-2">
       {p.variants.map((v:any,i:number)=>
        <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
-        className={`rounded-2xl border p-2 text-left disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"border-violet-500 bg-violet-50":"border-violet-100"}`}>
+        className={`rounded-2xl border p-2 text-left disabled:opacity-40 ${variant?.skuId===v.skuId?"border-violet-500 bg-violet-50":"border-violet-100"}`}>
         {v.imageUrl&&<img src={thumb(v.imageUrl,350)} alt="" loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-xl"/>}
         <span className="block mt-1 text-[11px] font-semibold line-clamp-2">{v.label}</span>
         <span className="block text-xs font-black">{fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</span>

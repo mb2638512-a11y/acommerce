@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       (cartTotalCents > 0 &&
         Math.abs(totalCents - cartTotalCents) / cartTotalCents >= 0.02),
     unverified,
-    items: items.map(i => ({ id: i.id, name: i.name, qty: i.qty,
+    items: items.map(i => ({ id: i.id, skuId: i.skuId||null, name: i.name, qty: i.qty,
       priceCents: i.priceCents, cartPriceCents: i.cartPriceCents,
       freeDelivery: i.freeDelivery,
       deliveryVerified: !i.freightEstimated })),

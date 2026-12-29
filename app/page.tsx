@@ -174,7 +174,16 @@ function HomeInner(){
   const idle=(window as any).requestIdleCallback;
   if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
-       setViewed(uniq(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]")));
+       const vw=uniq(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
+       setViewed(vw);
+       // Recently viewed ki qeemat asal dobara check — purani saved
+       // qeemat feed/detail se alag na dikhe (rate audit).
+       if(vw.length) Promise.all(vw.slice(0,12).map((v:any)=>
+         fetch(`/api/products?id=${encodeURIComponent(v.id)}`).then(r=>r.json())
+           .then(d=>d.product?{...v,priceCents:d.product.priceCents,
+             compareAtCents:d.product.compareAtCents}:v).catch(()=>v)))
+         .then(fresh=>{ setViewed(fresh);
+           try{localStorage.setItem("ms-recent-viewed",JSON.stringify(fresh));}catch{} });
        setCollected(localStorage.getItem("ms-coupon")||""); }catch{}
   try{ setPersonal(readInterests()); }catch{}
   setPersonalReady(true); },[]); // eslint-disable-line

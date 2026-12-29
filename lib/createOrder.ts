@@ -62,12 +62,20 @@ export async function quoteItems(rawItems:any[],country:string):
        ...(settings?{settings}:{})});
     // Checkout qeemat bilkul wahi jo detail/cart mein dikhi (ek hi
     // pricing source) — asal freight qeemat nahi badalti, sirf snapshot.
-    const sellPriceCents=variant?.priceCents||p.priceCents||b.priceCents;
+    const livePriceCents=variant?.priceCents||p.priceCents||b.priceCents;
+    // Jo rate cart mein dikha wahi checkout/order par (Boss): cart
+    // qeemat live qeemat ke qareeb ho (max $0.50 ya 15% farq) to cart
+    // wali hi chalti hai. Bara farq (supplier qeemat asal mein badli ya
+    // client ne qeemat chheri) to live qeemat + saaf adjustment notice.
+    const cartPrice=Math.max(0,Number(i?.priceCents)||0);
+    const sellPriceCents=cartPrice>0&&
+      Math.abs(cartPrice-livePriceCents)<=Math.max(50,Math.round(livePriceCents*0.15))
+      ?cartPrice:livePriceCents;
     items.push({id:p.id,
       name:variant?.label&&variant.label!=="Standard"
         ?`${p.name} (${variant.label})`:p.name,qty,
       priceCents:sellPriceCents,
-      cartPriceCents:Math.max(0,Number(i?.priceCents)||0),
+      cartPriceCents:cartPrice,
       costCents,freightCents:b.freightCents,
       freightEstimated:b.freightEstimated,
       freeDelivery:!b.freightEstimated&&b.freightCents===0,

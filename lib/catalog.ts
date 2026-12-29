@@ -262,7 +262,7 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
-  const key=`ali|v4|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v5|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
@@ -297,7 +297,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|v4|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v5|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
@@ -1255,7 +1255,10 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
     .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
   const best=skus.find((x:any)=>x._stock>0)||skus[0];
   const baseCents=toUsdCents(moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"])),rowCurrencyOf(base),ctx);
-  const costCents=best?best._cents:baseCents;
+  // Main qeemat sab se sasti SKU se (list/feed ki min qeemat jaisi) —
+  // best in-stock SKU mehnga ho to detail feed se alag na ho. Order ke
+  // liye skuId phir bhi best in-stock wala rehta hai.
+  const costCents=skus[0]?skus[0]._cents:baseCents;
   const images=[...new Set([...imageList(res.ae_multimedia_info_dto),...imageList(base.image_urls),
     ...imageList(base.image_url),...imageList(res.image_urls)])];
   // mobile_detail aksar moduleList JSON hota hai; parser sirf text modules
@@ -1274,7 +1277,7 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
     ??rowFreightCents(base,rowCurrencyOf(base),ctx);
   const product:Product={...aliRow({itemId:pick(base,["product_id","productId","item_id"])||pid,
       title,targetSalePrice:costCents/100,
-      targetOriginalPrice:best?best._original/100:0,
+      targetOriginalPrice:skus[0]?skus[0]._original/100:0,
 
       itemMainPic:images[0]||"",
       score:pick(base,["avg_evaluation_rating","evaluation_rate","rating","score"]),

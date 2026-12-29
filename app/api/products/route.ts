@@ -29,6 +29,7 @@ export async function GET(req:Request){
     maxPrice:Math.max(0,Number(u.searchParams.get("maxPrice")||0)||0),
     minPrice:Math.max(0,Number(u.searchParams.get("minPrice")||0)||0),
     minDiscount:Math.min(95,Math.max(0,Number(u.searchParams.get("minDiscount")||0)||0)),
+    maxDiscount:Math.min(95,Math.max(0,Number(u.searchParams.get("maxDiscount")||0)||0)),
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
   }));

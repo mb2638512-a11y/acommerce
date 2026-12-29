@@ -407,6 +407,15 @@ function HomeInner(){
     <Link href="/deals"
      className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></Link>
    </div>
+   {(()=>{ const ranges=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:30,max:39},
+     {min:40,max:49},{min:50,max:59},{min:60,max:69},{min:70,max:79},{min:80,max:95}]
+     .filter(b=>(home.flash||[]).some((p:any)=>{ const d=disc(p); return d>=b.min&&d<=b.max; }));
+    return ranges.length>0&&<div className="mt-3 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Discount percent">
+     {ranges.map(b=><Link key={`${b.min}-${b.max}`}
+       href={`/deals?minDiscount=${b.min}&maxDiscount=${b.max}`}
+       className="shrink-0 rounded-full px-4 h-9 inline-flex items-center text-sm font-black border bg-rose-50 text-rose-700 border-rose-200">
+       {b.min>=80?"80%+ off":`${b.min}–${b.max}% off`}</Link>)}
+    </div>; })()}
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {uniq(home.flash).map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">

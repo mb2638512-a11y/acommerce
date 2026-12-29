@@ -1,4 +1,5 @@
-"use client"; import { useCallback, useEffect, useRef, useState } from "react";
+"use client"; import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Zap, TicketPercent, Check, PackageSearch, RefreshCw, Search, X, LayoutGrid } from "lucide-react";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
@@ -6,14 +7,28 @@ import { Button } from "@/components/ui/button";
 
 // Discount/Flash Sale ka alag page: sirf asal discount (supplier ki purani
 // qeemat sale se zyada ho tabhi), bands, category, sort, infinite auto-load.
-const BANDS=[{v:1,label:"All deals"},{v:30,label:"30%+ off"},{v:50,label:"50%+ off"},{v:70,label:"70%+ off"}];
+// Percent chips poori range mein — lekin chip sirf tab dikhta hai jab
+// us range ka asal discounted product API data mein maujood ho.
+const BANDS=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:30,max:39},
+ {min:40,max:49},{min:50,max:59},{min:60,max:69},{min:70,max:79},{min:80,max:95}];
+type Band={min:number;max:number};
+const bandLabel=(b:Band)=>b.min>=80?"80%+ off":`${b.min}–${b.max}% off`;
+const discOf=(p:any)=>p?.compareAtCents>p?.priceCents&&p.compareAtCents>0
+ ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
+const bandsFrom=(list:any[])=>BANDS.filter(b=>list.some(p=>{
+ const d=discOf(p); return d>=b.min&&d<=b.max; }));
 const SORTS=[["discount","Biggest discount"],["price-asc","Price: low"],["price-desc","Price: high"],
  ["rating","Top rated"],["trending","Top sales"]] as const;
 
-export default function Deals(){
+function DealsInner(){
  const {dataSaver}=useStore()||{};
  const PAGE=dataSaver?12:20;
- const [band,setBand]=useState(1); const [sort,setSort]=useState("discount");
+ const params=useSearchParams();
+ const [band,setBand]=useState<Band|null>(()=>{
+  const mn=Number(params.get("minDiscount")||0), mx=Number(params.get("maxDiscount")||0);
+  return BANDS.find(b=>b.min===mn&&b.max===mx)||null; });
+ const [avail,setAvail]=useState<Band[]>([]);
+ const [sort,setSort]=useState("discount");
  const [cat,setCat]=useState(""); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(""); const [input,setInput]=useState("");
  const [coupons,setCoupons]=useState<any[]>([]); const [collected,setCollected]=useState("");
@@ -32,15 +47,17 @@ export default function Deals(){
  useEffect(()=>{ fetch("/api/home").then(r=>r.json()).then(d=>{
    setCoupons(d.coupons||[]);
    // Shuruaat flash deals ki asal categories se, phir har loaded page se barhti hain.
+   setAvail(prev=>bandsFrom([...(d.flash||[]),
+     ...prev.flatMap(b=>[{priceCents:100-b.min,compareAtCents:100}])]));
    setCats([...new Set<string>((d.flash||[])
      .filter((x:any)=>x.compareAtCents>x.priceCents&&x.category&&x.category!=="Museshop")
      .map((x:any)=>x.category))]);
   }).catch(()=>{});
   try{ setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
 
- const url=(offset:number)=>`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&minDiscount=${band}&limit=${PAGE}&offset=${offset}`;
+ const url=(offset:number)=>`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&minDiscount=${band?band.min:1}&maxDiscount=${band?band.max:0}&limit=${PAGE}&offset=${offset}`;
  const load=useCallback(async(append:boolean)=>{
-  const key=`${band}|${sort}|${cat}|${q}`; keyRef.current=key;
+  const key=`${band?`${band.min}-${band.max}`:"all"}|${sort}|${cat}|${q}`; keyRef.current=key;
   if(busyRef.current&&append) return; busyRef.current=true;
   if(append) setLoadingMore(true); else { setLoading(true); setErr(false); }
   try{
@@ -54,6 +71,13 @@ export default function Deals(){
      .filter((p:any)=>p.compareAtCents>p.priceCents));
    setProducts(prev=>append
      ?uniqProducts([...prev,...incoming]):incoming);
+   setAvail(prev=>{
+    const seen=new Map<string,Band>();
+    [...prev,...(d.discountBands||[]),...bandsFrom(incoming)]
+     .forEach((b:any)=>{ const m=BANDS.find(x=>x.min===b.min&&x.max===b.max);
+       if(m) seen.set(`${m.min}-${m.max}`,m); });
+    if(band) seen.set(`${band.min}-${band.max}`,band);
+    return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); });
    setCats(prev=>[...new Set([...prev,...incoming
      .map((x:any)=>x.category)
      .filter((c:string)=>c&&c!=="Museshop")])].sort());
@@ -63,6 +87,19 @@ export default function Deals(){
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[band,sort,cat,q,PAGE]); // eslint-disable-line
  useEffect(()=>{ offsetRef.current=0; hasMoreRef.current=false; load(false); },[load]);
+ // Saari discount types dhoondho: featured sort par har range ke products
+ // milte hain, discount sort par sirf baray. Probe q/category ke hisaab se.
+ useEffect(()=>{ let dead=false;
+  setAvail(band?[band]:[]); // naye search/category par purani ranges saaf
+  fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=featured&minDiscount=1&limit=50&offset=0`)
+   .then(r=>r.json()).then(d=>{ if(dead) return;
+    setAvail(prev=>{ const seen=new Map<string,Band>();
+     [...prev,...(d.discountBands||[]),...bandsFrom(d.products||[])]
+      .forEach((b:any)=>{ const m=BANDS.find(x=>x.min===b.min&&x.max===b.max);
+        if(m) seen.set(`${m.min}-${m.max}`,m); });
+     return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); }); })
+   .catch(()=>{});
+  return ()=>{dead=true;}; },[q,cat]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
    if(es.some(e=>e.isIntersecting)&&hasMoreRef.current) load(true); },
@@ -118,19 +155,25 @@ export default function Deals(){
    <button className="bg-rose-600 text-white text-sm font-black rounded-full h-11 px-5 shrink-0">
     Search deals</button>
   </form>
-  {(q||cat||band>1)&&<p className="mt-3 text-xs font-semibold text-zinc-500 flex items-center gap-2 flex-wrap">
+  {(q||cat||band)&&<p className="mt-3 text-xs font-semibold text-zinc-500 flex items-center gap-2 flex-wrap">
    Showing deals{q?<> for <b className="text-zinc-800">“{q}”</b></>:""}
    {cat?<> in <b className="text-zinc-800">{cat}</b></>:""}
-   {band>1?<> at <b className="text-zinc-800">{band}%+ off</b></>:""}
+   {band?<> at <b className="text-zinc-800">{bandLabel(band)}</b></>:""}
    <button className="underline font-black text-violet-700"
-    onClick={()=>{setQ("");setInput("");setCat("");setBand(1);}}>Clear all</button></p>}
+    onClick={()=>{setQ("");setInput("");setCat("");setBand(null);}}>Clear all</button></p>}
   <h2 className="mt-5 font-black text-sm flex items-center gap-1.5">
    <LayoutGrid size={16} className="text-violet-600"/>Deal categories
    <span className="text-[11px] font-semibold text-zinc-400">
     only categories with real discounted products</span></h2>
-  <div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Discount bands">
-   {BANDS.map(b=><button key={b.v} onClick={()=>setBand(b.v)}
-     className={chip(band===b.v)}>{b.label}</button>)}
+  <div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Discount percent">
+   <button onClick={()=>setBand(null)} aria-pressed={!band}
+     className={chip(!band)}>All deals</button>
+   {avail.map(b=>{ const active=band?.min===b.min&&band?.max===b.max;
+    return <button key={`${b.min}-${b.max}`} aria-pressed={active}
+     onClick={()=>setBand(active?null:b)}
+     className={`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${
+      active?"bg-rose-600 text-white border-rose-600":"bg-rose-50 text-rose-700 border-rose-200"}`}>
+     {bandLabel(b)}</button>; })}
   </div>
   {cats.length>0?<div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Deal categories">
    <button onClick={()=>setCat("")} className={chip(!cat)}>All deal categories</button>
@@ -154,10 +197,10 @@ export default function Deals(){
      <PackageSearch className="mx-auto text-zinc-300" size={48}/>
      <p className="mt-3 font-black text-lg">No deals this big right now</p>
      <p className="text-sm text-zinc-500 mt-1 max-w-md mx-auto">
-      {`No discounted products${q?` for “${q}”`:""}${cat?` in ${cat}`:""}${band>1?` at ${band}%+ off`:""} right now. Deals sync automatically — try relaxing one filter.`}</p>
+      {`No discounted products${q?` for “${q}”`:""}${cat?` in ${cat}`:""}${band?` at ${bandLabel(band)}`:""} right now. Deals sync automatically — try relaxing one filter.`}</p>
      <div className="mt-4 flex gap-2 justify-center flex-wrap">
       {q&&<Button variant="outline" onClick={()=>{setQ("");setInput("");}}>Clear search</Button>}
-      {band>1&&<Button variant="outline" onClick={()=>setBand(1)}>Show all deals</Button>}
+      {band&&<Button variant="outline" onClick={()=>setBand(null)}>Show all deals</Button>}
       {cat&&<Button variant="outline" onClick={()=>setCat("")}>All deal categories</Button>}
      </div></div>
    :<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
@@ -172,3 +215,5 @@ export default function Deals(){
   </section>
  </div>;
 }
+
+export default function Deals(){ return <Suspense><DealsInner/></Suspense>; }

@@ -12,7 +12,7 @@ const slim = (p: any) => {
 export type ListParams = {
   q?: string; category?: string; categoryId?: string; sort?: string;
   minRating?: number; maxPrice?: number; minPrice?: number;
-  minDiscount?: number; limit?: number; offset?: number;
+  minDiscount?: number; maxDiscount?: number; limit?: number; offset?: number;
 };
 
 export async function produceProductsList(params: ListParams) {
@@ -21,6 +21,7 @@ export async function produceProductsList(params: ListParams) {
     categoryId: params.categoryId || "", sort: params.sort || "featured",
     minRating: params.minRating || 0, maxPrice: params.maxPrice || 0,
     minPrice: params.minPrice || 0, minDiscount: params.minDiscount || 0,
+    maxDiscount: params.maxDiscount || 0,
     limit: params.limit || 48, offset: params.offset || 0,
   });
   // List payload halka: description/sku/stock card ko nahi chahiye.

@@ -412,7 +412,8 @@ export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
     profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
 
-export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;limit?:number;offset?:number}){
+export const DISCOUNT_BANDS=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:30,max:39},{min:40,max:49},{min:50,max:59},{min:60,max:69},{min:70,max:79},{min:80,max:95}] as const;
+export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;maxDiscount?:number;limit?:number;offset?:number}){
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
   const sort=opts.sort||"featured"; const max=opts.maxPrice||0;
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
@@ -427,7 +428,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   }
   const keyword=[q,catName].filter(Boolean).join(" ").trim();
   // Sab parallel: products, settings, categories, pinned — koi kisi ka intezar nahi.
-  const wantPinned=!q&&!cat&&!opts.categoryId&&offset===0;
+  const wantPinned=!q&&!cat&&!opts.categoryId&&offset===0&&!(opts.minDiscount||0)&&!(opts.maxDiscount||0);
   const [remote,settings,cats,featured]=await Promise.all([
     searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||""),
     getSettings().catch(()=>null),
@@ -437,13 +438,45 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const minRating=Math.min(5,Math.max(0,opts.minRating||0));
   const discountOf=(p:Product)=>p.compareAtCents>p.priceCents&&p.compareAtCents>0
     ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
-  let products=remote.products.filter(p=>
+  const minDisc=Math.max(0,opts.minDiscount||0);
+  const maxDisc=Math.max(0,opts.maxDiscount||0);
+  // Discount range ke ilawa baaki filters — bands ki asal availability
+  // isi set se banti hai, taake chip sirf tab dikhe jab us range ka
+  // asal product maujood ho (fake band kabhi nahi).
+  const baseFilter=(p:Product)=>
     (!max||p.priceCents<=max*100) &&
     (!(opts.minPrice||0)||p.priceCents>=(opts.minPrice||0)*100) &&
-    (!(opts.minDiscount||0)||discountOf(p)>=(opts.minDiscount||0)) &&
     (!minRating||p.rating>=minRating) &&
     (!settings?.minRating||p.rating>=settings.minRating) &&
-    (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents));
+    (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents);
+  const inRange=(p:Product)=>discountOf(p)>=minDisc&&(!maxDisc||discountOf(p)<=maxDisc);
+  // Range filter page ke andar lagta hai: 10-19% walay products discount
+  // sort ke pehle pages par nahi hote, is liye matches kam hon to aglay
+  // supplier pages scan karo (max 3 extra) warna khaali page aayega.
+  let scannedPages=1;
+  let pool=remote.products;
+  if((minDisc>1||maxDisc>0)&&pool.filter(p=>baseFilter(p)&&inRange(p)).length<limit){
+    for(let extra=1;extra<=3;extra++){
+      const more=await searchAliExpress(keyword,page+extra,limit,sort,false,opts.categoryId||"")
+        .catch(()=>null);
+      if(!more||!more.products.length) break;
+      scannedPages++;
+      const seen=new Set(pool.map(p=>p.id));
+      pool=[...pool,...more.products.filter(p=>!seen.has(p.id))];
+      if(pool.filter(p=>baseFilter(p)&&inRange(p)).length>=limit) break;
+      if(remote.total!=null&&(page+extra)*limit>=remote.total) break;
+    }
+  }
+  const bandCounts=new Map<string,number>();
+  for(const p of pool.filter(baseFilter)){
+    const d=discountOf(p);
+    for(const b of DISCOUNT_BANDS)
+      if(d>=b.min&&d<=b.max) bandCounts.set(`${b.min}-${b.max}`,(bandCounts.get(`${b.min}-${b.max}`)||0)+1);
+  }
+  const discountBands=DISCOUNT_BANDS
+    .map(b=>({min:b.min,max:b.max,count:bandCounts.get(`${b.min}-${b.max}`)||0}))
+    .filter(b=>b.count>0);
+  let products=pool.filter(p=>baseFilter(p)&&inRange(p)).slice(0,limit);
   // Homepage feed: admin pinned (featured) products sab se pehle.
   if(wantPinned){
     if(featured.length){
@@ -468,7 +501,8 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const total=remote.total??products.length;
   const topCats=cats?.categories.filter(c=>c.parentId==="0"||c.parentId==="").slice(0,20).map(c=>c.name);
   return { products, total, localTotal:0, remoteTotal:remote.total??0, limit, offset, page,
-    nextOffset:offset+limit, hasMore:remote.total!=null?page*limit<remote.total:products.length>=limit,
+    nextOffset:offset+scannedPages*limit, discountBands,
+    hasMore:remote.total!=null?(page+scannedPages-1)*limit<remote.total:products.length>=limit,
     categories:topCats?.length?topCats:ALI_CATEGORIES, allCategories:cats?.total||0,
     categoriesDeep:!!cats?.deep, categoriesSyncing:!!cats?.syncing,
     // Live catalog access hai, stored products 0 — 111M storage sync nahi.

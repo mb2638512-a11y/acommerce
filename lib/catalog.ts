@@ -125,7 +125,7 @@ function aliRow(raw:any, category="Museshop"):Product{
     category:/aliexpress/i.test(rawCategory)?"Museshop":rawCategory,
     ...price(costCents,moneyCents(pick(p,["targetOriginalPrice","target_original_price",
       "originalPrice","original_price","maxPrice","max_price"]))), stock:99, sku:`MS-${id}`,
-    imageUrl, rating:Math.round(rating*10)/10, ...(brandRaw&&!/aliexpress/i.test(brandRaw)?{brand:brandRaw}:{}),
+    imageUrl, rating:Math.round(rating*10)/10, ...(brandRaw&&!/aliexpress/i.test(brandRaw)&&!/^(none|no brand|unbranded|other)$/i.test(brandRaw)?{brand:brandRaw}:{}),
     ...(sold>0?{soldCount:sold}:{}),
     source:"aliexpress", externalId:id, active:true };
 }
@@ -296,7 +296,7 @@ function parseCategories(root:any, into:Map<string,AliCategory>){
     if(!v||typeof v!=="object") return;
     if(Array.isArray(v)){ v.forEach(walk); return; }
     const id=v.category_id??v.categoryId, name=v.category_name??v.categoryName;
-    if(id!=null&&name&&!isHaramText(String(name)))
+    if(id!=null&&name&&!isHaramText(String(name))&&!into.has(String(id)))
       into.set(String(id),{id:String(id),name:String(name),
         parentId:String(v.parent_category_id??v.parentCategoryId??"0")});
     Object.values(v).forEach(walk);
@@ -329,7 +329,7 @@ async function fetchCategoryChildren(parentId:string):Promise<AliCategory[]|null
 async function syncCategoriesDeep(seed:AliCategory[]){
   const found=new Map(seed.map(c=>[c.id,c]));
   const expanded=new Set<string>(["0"]);
-  let calls=0, failures=0, complete=true;
+  let calls=0, failures=0, complete=true, noNewStreak=0, prevSize=found.size;
   // BFS: pehle kam depth wali categories expand karo taake breadth pehle mile.
   let queue=withDepths([...found.values()])
     .filter(c=>(c.depth??0)<CATEGORY_MAX_DEPTH).map(c=>c.id);
@@ -347,15 +347,23 @@ async function syncCategoriesDeep(seed:AliCategory[]){
       batchOk++;
       for(const child of children){
         const isNew=!found.has(child.id);
-        // Parent link theek rakho: jis ko expand kiya wahi asal parent hai
-        // agar response parent 0/ghalat de.
+        if(!isNew) continue; // maujooda parent link kabhi overwrite nahi —
+        // har expansion par overwrite se cycle ban jata tha aur top
+        // categories ghayab ho jati theen (live audit 2026-12-30).
+        // Sirf asal bachay: response parent ya to expand wala ho ya 0.
+        if(child.parentId!=="0"&&child.parentId!==""&&child.parentId!==batch[i]) continue;
         if(child.parentId==="0"||child.parentId==="") child.parentId=batch[i];
         found.set(child.id,child);
-        if(isNew) queue.push(child.id);
+        queue.push(child.id);
       }
     });
     // Rate-limit/error par ruk jao — purana/partial cache chalega, count asal.
     if(batchOk===0){ complete=false; break; }
+    // Seed mein poora tree aa chuka ho to 600 calls zaya na karo:
+    // 10 batch lagataar kuch naya na dein to sync mukammal samjho.
+    const sizeNow=found.size;
+    if(sizeNow===prevSize){ if(++noNewStreak>=10) break; } else noNewStreak=0;
+    prevSize=sizeNow;
     // Har batch ke baad cache update: count sync ke doran bhi barhta dikhe.
     catCache={at:Date.now(),data:withDepths([...found.values()]),deep:true,complete:false};
     // Queue ko depth ke hisaab se dobara tartib do (naye gehray baad mein).
@@ -370,7 +378,7 @@ function categoriesResult(connected=true,error?:string):AliCategoriesResult{
   const data=catCache?.data||[];
   return { categories:data, total:data.length, connected, error,
     deep:!!catCache?.deep, syncing:!!catInflight,
-    topTotal:data.filter(c=>c.parentId==="0"||c.parentId==="").length };
+    topTotal:data.filter(c=>c.parentId==="0"||c.parentId===""||!data.some(p=>p.id===c.parentId)).length };
 }
 export async function getAliCategories(waitMs=4000):Promise<AliCategoriesResult>{
   const now=Date.now();
@@ -731,7 +739,7 @@ export function mapDsProductDetail(root:any,pid:string):Product|null{
       categoryName:pick(base,["category_name","first_level_category_name","categoryName"])}),
     description:desc||title, images,
     ...(specs.length?{specs}:{}),
-    ...(brandSpec&&!/aliexpress/i.test(brandSpec)?{brand:brandSpec.slice(0,60)}:{}),
+    ...(brandSpec&&!/aliexpress/i.test(brandSpec)&&!/^(none|no brand|unbranded|other)$/i.test(brandSpec.trim())?{brand:brandSpec.slice(0,60)}:{}),
     ...(/^https?:\/\/[^\s]+\.(mp4|webm)/i.test(videoRaw)?{videoUrl:videoRaw}:{}),
     stock:skus.length?skus.reduce((s:number,x:any)=>s+x._stock,0):99,
     ...(sold>0?{soldCount:sold}:{}),

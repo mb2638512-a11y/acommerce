@@ -1,6 +1,7 @@
 import crypto from "crypto";
-import { readDB, cleanText, type Order } from "./db";
+import { cleanText, type Order } from "./db";
 import { saveOrder } from "./orders";
+import { listCoupons } from "./settings";
 import { getLiveProduct } from "./catalog";
 
 // Order creation shared: /api/orders (bank) aur /api/checkout/stripe (card)
@@ -35,9 +36,8 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
       skuId: variant?.skuId || p.skuId, skuAttr: variant?.skuAttr || p.skuAttr });
   }
   if (!items.length) return { error: "No valid products", status: 400 };
-  const db = readDB();
   let total = items.reduce((s, i) => s + i.priceCents * i.qty, 0);
-  const coupon = db.coupons.find(c => c.active &&
+  const coupon = (await listCoupons()).find(c => c.active &&
     c.code === cleanText(b?.coupon, 40).toUpperCase());
   if (coupon) total = Math.round(total *
     (1 - Math.min(90, Math.max(0, coupon.percent)) / 100));

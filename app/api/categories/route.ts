@@ -11,7 +11,10 @@ export async function GET(req:Request){
   const parent=u.searchParams.get("parent")||"";
   const {categories,total,connected,error,deep,syncing,topTotal}=await getAliCategories(8000);
   // parent=0 sirf top categories, parent=<id> uski subcategories.
-  const scoped=parent?categories.filter(c=>String(c.parentId||"0")===parent):categories;
+  const ids=new Set(categories.map(c=>c.id));
+  const scoped=parent==="0"
+    ? categories.filter(c=>!c.parentId||c.parentId==="0"||!ids.has(c.parentId))
+    : parent?categories.filter(c=>String(c.parentId||"0")===parent):categories;
   // Token search: "phone case" likhne par naam mein dono words kahin bhi
   // hon to category mile — sirf poora jumla match karna bohat sakht tha.
   const tokens=q.split(/\s+/).filter(Boolean);

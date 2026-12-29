@@ -4,7 +4,7 @@ import { testSupplier, SUPPLIERS } from "@/lib/suppliers";
 import { getLiveCatalog, clearCatalogCache, catalogStats } from "@/lib/catalog";
 import { listOrders, getOrder, updateOrder } from "@/lib/orders";
 import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
-import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct } from "@/lib/settings";
+import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct, listCoupons, addCoupon } from "@/lib/settings";
 import { searchAliExpress, getAliCategories } from "@/lib/catalog";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { listQuestions, answerQuestion } from "@/lib/questions";
@@ -69,7 +69,7 @@ async function getAdmin(req:Request){
  return NextResponse.json({
   products:catalog.products.slice(0,50), productCount:stats.total, sellable:stats.sellable,
   unpriced:stats.unpriced, lowStock:stats.lowStock, storageProducts:0, syncedAt:catalog.syncedAt,
-  orders,questions,coupons:db.coupons,subscribers:db.subscribers,syncLogs:db.syncLogs,
+  orders,questions,coupons:await listCoupons(),subscribers:db.subscribers,syncLogs:db.syncLogs,
   profitPercent:settings.markupPercent,categories:dashboard.categories,settings,featured,dashboard,
   suppliers:SUPPLIERS.map(s=>({name:s,connected:!!(keys[s]?.apiKey||keys[s]?.appKey),
     markupPercent:db.profitPercent,autoPush:!!keys[s]?.autoPush,
@@ -133,7 +133,7 @@ async function postAdmin(req:Request){
    if(keysChanged)writeKeys(keys); writeDB(db); clearCatalogCache();
    const catalog=await getLiveCatalog(true); const stats=catalogStats(catalog);
    return NextResponse.json({ok:true,profitPercent:db.profitPercent,count:stats.total,priced:stats.priced,unpriced:stats.unpriced,storageProducts:0}); }
- if(b.action==="addCoupon"){ const code=cleanText(b.code,40).toUpperCase(); if(!code) return NextResponse.json({error:"Coupon code chahiye"},{status:400}); db.coupons.unshift({code,percent:Math.min(90,Math.max(1,Number(b.percent)|0||10)),active:true}); writeDB(db); return NextResponse.json({ok:true}); }
+ if(b.action==="addCoupon"){ const code=cleanText(b.code,40).toUpperCase(); if(!code) return NextResponse.json({error:"Coupon code chahiye"},{status:400}); await addCoupon(code,Math.min(90,Math.max(1,Number(b.percent)|0||10))); return NextResponse.json({ok:true}); }
  if(b.action==="orderStatus"){ const allowed=["pending","confirmed","processing","shipped","delivered","cancelled"]; if(!allowed.includes(b.status)) return NextResponse.json({error:"Unknown status"},{status:400}); const ok=await updateOrder(String(b.id||""),{status:b.status}); return NextResponse.json({ok}); }
  if(b.action==="placeSupplierOrder"){
    // SIRF admin manual click; auto-pay kabhi nahi (supplier order unpaid banta hai).

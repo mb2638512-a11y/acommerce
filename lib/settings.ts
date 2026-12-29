@@ -131,3 +131,39 @@ export async function unpinProduct(id: string): Promise<void> {
   file.featured = ((file.featured || []) as FeaturedProduct[]).filter(x => x.id !== id);
   writeDB(file);
 }
+
+// Coupons — D1 settings table mein persistent (file fallback local dev).
+// Pehle coupons sirf file mein thay: Workers par file save nahi hoti thi,
+// admin ka add kiya coupon ghayab ho jata tha (live audit 2026-12-30).
+export type Coupon = { code: string; percent: number; active: boolean };
+const DEFAULT_COUPONS: Coupon[] = [{ code: "WELCOME10", percent: 10, active: true }];
+export async function listCoupons(): Promise<Coupon[]> {
+  const db = await tables();
+  if (db) {
+    try {
+      const row = await db.prepare("SELECT value FROM settings WHERE key='coupons'").first();
+      if (row?.value) {
+        const list = JSON.parse(row.value);
+        if (Array.isArray(list)) return list.filter((c: any) => c?.code).slice(0, 200);
+      }
+    } catch { /* fallback */ }
+  }
+  const file = readDB().coupons;
+  return file.length ? file : DEFAULT_COUPONS;
+}
+export async function addCoupon(code: string, percent: number): Promise<Coupon[]> {
+  const clean = code.toUpperCase().slice(0, 40);
+  const next = [{ code: clean, percent: Math.min(90, Math.max(1, percent || 10)), active: true },
+    ...(await listCoupons()).filter(c => c.code !== clean)].slice(0, 200);
+  const db = await tables();
+  if (db) {
+    try {
+      await db.prepare(`INSERT INTO settings (key,value) VALUES ('coupons',?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+        .bind(JSON.stringify(next)).run();
+      return next;
+    } catch { /* file fallback */ }
+  }
+  const file = readDB() as any; file.coupons = next; writeDB(file);
+  return next;
+}

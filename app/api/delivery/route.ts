@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { freightQuote } from "@/lib/ds";
+import { getLiveProduct } from "@/lib/catalog";
 
 // Public delivery estimate: sirf din (days) jate hain — freight cost kabhi
 // public nahi (customer se delivery charge nahi lena, cost internal hai).
@@ -21,7 +22,13 @@ export async function GET(req: Request) {
   if (!items.length) return NextResponse.json({ error: "Missing product" }, { status: 400 });
   const perItem = await Promise.all(items.map(async i => {
     const { options } = await freightQuote(i.id, i.qty, country);
-    return options.sort((a, b) => (a.minDays ?? a.maxDays ?? 999) - (b.minDays ?? b.maxDays ?? 999))[0] || null;
+    const best = options.sort((a, b) => (a.minDays ?? a.maxDays ?? 999) - (b.minDays ?? b.maxDays ?? 999))[0];
+    if (best) return best;
+    // Freight API jawab na de to product detail ka asal deliveryDays
+    // (supplier logistics data) — andaza phir bhi nahi, data na ho to null.
+    const { product } = await getLiveProduct(i.id).catch(() => ({ product: null }));
+    const d = (product as any)?.deliveryDays;
+    return d ? { minDays: d, maxDays: d } : null;
   }));
   const estimate = perItem.every(o => o && (o.minDays != null || o.maxDays != null))
     ? { minDays: Math.max(...perItem.map(o => o!.minDays ?? o!.maxDays!)),

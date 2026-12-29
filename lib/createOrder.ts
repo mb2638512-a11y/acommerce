@@ -6,7 +6,7 @@ import { getLiveProduct } from "./catalog";
 // Order creation shared: /api/orders (bank) aur /api/checkout/stripe (card)
 // dono yahi use karte hain — price hamesha live catalog se verify, 25% markup
 // catalog pricer mein already hai, delivery charge customer se nahi.
-export async function createOrder(b: any, payment: "card" | "bank"):
+export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | "twocheckout"):
   Promise<{ order?: Order; error?: string; status?: number }> {
   const name = cleanText(b?.name, 120), phone = cleanText(b?.phone, 40),
     address = cleanText(b?.address, 400), city = cleanText(b?.city, 120);

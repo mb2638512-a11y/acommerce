@@ -262,7 +262,7 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
-  const key=`ali|v6|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v7|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
@@ -297,7 +297,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|v6|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v7|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
@@ -1225,6 +1225,45 @@ function findDetailResult(root:any):any{
   }
   return null;
 }
+
+// Variant rate ka pakka tareeqa (Boss 2026-12-30, hoodie video):
+// variant sell rate currency conversion par NAHI, main rate ke ratio
+// par banta hai. Sab se sasti SKU = main rate, baaki variant =
+// main rate x (SKU raw / sab se sasti SKU raw), ratio 0.5x-2x hadd
+// mein. Raw values ek hi currency/scale mein hoti hain, is liye
+// currency gadbad (PKR amount USD label ke sath) ratio ko bigaad hi
+// nahi sakti — variant hamesha main ke aas paas, asal farq bhi dikhta
+// hai. Pichla anchor guard is liye fail hua: main rate feed/listed
+// price se override ho jata tha lekin variants purani converted
+// qeemat par rehte thay, aur anchor (base/min converted) khud bhi
+// usi ghalat scale par tha to 3x wali shart kabhi lagi hi nahi.
+export function variantRatio(raw:number,minRaw:number):number{
+  if(!(raw>0)||!(minRaw>0)) return 1;
+  return Math.min(2,Math.max(0.5,raw/minRaw));
+}
+export function variantPriceCents(mainPriceCents:number,raw:number,minRaw:number):number{
+  if(!(mainPriceCents>0)) return 0;
+  return Math.max(1,Math.round(mainPriceCents*variantRatio(raw,minRaw)));
+}
+// Main rate badle (feed/listed override ya fallback merge) to variants
+// bhi usi ratio se rescale — sab se sasta variant hi purana main rate
+// hai (ratio 1), is liye wahi base hai.
+function rescaleVariants(product:Product,mainPriceCents:number,mainCostCents:number):Product{
+  const vs=product.variants||[];
+  if(!vs.length||!(mainPriceCents>0)) return product;
+  const oldMain=Math.min(...vs.map(v=>v.priceCents).filter(c=>c>0));
+  if(!(oldMain>0)||oldMain===mainPriceCents) return product;
+  const oldCost=vs.find(v=>v.priceCents===oldMain)?.costCents||0;
+  return {...product,variants:vs.map(v=>{
+    const priceCents=variantPriceCents(mainPriceCents,v.priceCents,oldMain);
+    const costCents=oldCost>0&&mainCostCents>0
+      ?Math.max(1,Math.round(mainCostCents*variantRatio(v.costCents,oldCost)))
+      :v.costCents;
+    const feeCents=v.priceCents>0?Math.round(priceCents*(v.feeCents||0)/v.priceCents):v.feeCents;
+    return {...v,priceCents,costCents,feeCents,
+      profitCents:priceCents-costCents-(v.freightCents||0)-(feeCents||0)};
+  })};
+}
 export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|null{
   const res=findDetailResult(root);
   if(!res) return null;
@@ -1269,12 +1308,16 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
         ["sku_property_image_path","property_image_path","image_path","image_url"])||""))
         .find((u:string)=>/^https?:\/\//.test(u));
       const attr=String(pick(x,["sku_attr","skuAttr"])||"");
+      const rawSale=rawOf(x);
+      const rawOriginal=moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"]));
       return { raw:x, _cents:cents, _original:original>cents?original:0,
+        _raw:rawSale, _rawOriginal:rawOriginal>rawSale?rawOriginal:0,
         _stock:Number(pick(x,["sku_available_stock","s_k_u_available_stock","stock","inventory"])||0)||0,
         _label:(props.join(" · ")||attr.replace(/\d+:\d+#?/g,"").replace(/[;|]/g," · ").trim()).slice(0,80)||"Standard",
         _attr:attr.slice(0,200), _img:propImg };
     })
-    .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
+    .filter((x:any)=>x._raw>0||x._cents>0)
+    .sort((a:any,b:any)=>(a._raw||a._cents)-(b._raw||b._cents));
   const best=skus.find((x:any)=>x._stock>0)||skus[0];
   const baseCents=baseCentsRaw;
   // Main qeemat sab se sasti SKU se (list/feed ki min qeemat jaisi) —
@@ -1315,17 +1358,30 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
       ?{deliveryDays:String(logistics.delivery_time||logistics.estimated_delivery_time)}:{}),
     ...(best?.raw?.sku_id||best?.raw?.skuId?{skuId:String(best.raw.sku_id??best.raw.skuId)}:{}),
     ...(best?{skuAttr:best._attr}:{}),
-    variants:skus.slice(0,24).map((x:any)=>({
-      skuId:x.raw.sku_id||x.raw.skuId?String(x.raw.sku_id??x.raw.skuId):undefined,
-      skuAttr:x._attr,label:x._label,
-      ...(()=>{ const b=pricer()(x._cents,x._original,
-        {category:String(pick(base,["category_name","first_level_category_name","categoryName"])||""),
-         freightCents:detailFreight}); return {priceCents:b.priceCents,
-        freightCents:b.freightCents,freightEstimated:b.freightEstimated,
-        feeCents:b.feeCents,profitCents:b.profitCents,
-        marginPercent:b.marginPercent,originalCostCents:b.originalCostCents}; })(),
-      costCents:x._cents,stock:x._stock,
-      ...(x._img?{imageUrl:x._img}:{}) }))};
+    variants:[]};
+  // Variant rates ratio se: sab se sasti SKU = main rate (product.
+  // priceCents), baaki main x raw-ratio (0.5x-2x hadd). Cost bhi usi
+  // ratio se taake cart/checkout/admin snapshot ek hi kahani kahe.
+  const minRaw=skus.length?(skus[0]._raw||skus[0]._cents):0;
+  product.variants=skus.slice(0,24).map((x:any)=>{
+    const ratio=variantRatio(x._raw||x._cents,minRaw);
+    const priceCents=variantPriceCents(product.priceCents,x._raw||x._cents,minRaw);
+    const vCost=Math.max(1,Math.round(costCents*ratio));
+    const vOriginal=x._rawOriginal>0&&x._raw>0
+      ?Math.round(vCost*Math.min(3,x._rawOriginal/x._raw)):0;
+    const b=pricer()(vCost,vOriginal> vCost?vOriginal:0,
+      {category:String(pick(base,["category_name","first_level_category_name","categoryName"])||""),
+       freightCents:detailFreight});
+    const feeCents=b.priceCents>0?Math.round(priceCents*b.feeCents/b.priceCents):b.feeCents;
+    return { skuId:x.raw.sku_id||x.raw.skuId?String(x.raw.sku_id??x.raw.skuId):undefined,
+      skuAttr:x._attr,label:x._label,priceCents,
+      freightCents:b.freightCents,freightEstimated:b.freightEstimated,
+      feeCents,profitCents:priceCents-vCost-b.freightCents-feeCents,
+      marginPercent:b.marginPercent,
+      originalCostCents:vOriginal>vCost?vOriginal:0,
+      costCents:vCost,stock:x._stock,
+      ...(x._img?{imageUrl:x._img}:{}) };
+  });
   if(product.stock<=0&&best) product.stock=best._stock||99;
   return product;
 }
@@ -1407,11 +1463,12 @@ export async function getLiveProduct(id:string,country="PK"){
     if(fallback&&!isHaramText(`${fallback.name} ${fallback.category}`)){
       fallback=refreshPrice(fallback);
       product=product&&product.priceCents<=0
-        ?{...fallback,description:product.description||fallback.description,
+        ?rescaleVariants({...fallback,description:product.description||fallback.description,
            images:product.images?.length?product.images:fallback.images,
            variants:product.variants?.length?product.variants:fallback.variants,
            skuId:product.skuId||fallback.skuId,skuAttr:product.skuAttr||fallback.skuAttr,
-           deliveryDays:product.deliveryDays||fallback.deliveryDays}
+           deliveryDays:product.deliveryDays||fallback.deliveryDays},
+           fallback.priceCents,fallback.costCents)
         :fallback;
     }else if(product&&product.priceCents<=0) product=null;
   }
@@ -1462,10 +1519,21 @@ export async function getLiveProduct(id:string,country="PK"){
       listed=data.products.find(p=>p.externalId===product!.externalId&&p.priceCents>0)||null;
       if(listed) break;
     }
+    // Cache/index mein na ho (doosra isolate, direct link, checkout
+    // verify) to id search se listed rate la kar variants rescale karo
+    // — warna checkout par variant purani ghalat scale par chala jata.
+    if(!listed){
+      const searched=await searchAliExpress(product.externalId,1,20,"",false,"",ctx.country).catch(()=>null);
+      listed=searched?.products.find(p=>p.externalId===product!.externalId&&p.priceCents>0)||null;
+    }
     if(listed&&listed.priceCents>0&&listed.id!==undefined)
-      product={...product,costCents:listed.costCents,
+      // Main rate feed wala, variants bhi usi ratio se rescale —
+      // yahi woh jagah thi jahan main Rs 3,041 aur variant
+      // Rs 19,088-20,333 reh jata tha (2026-12-30 hoodie video).
+      product=rescaleVariants({...product,costCents:listed.costCents,
         priceCents:listed.priceCents,compareAtCents:listed.compareAtCents,
-        originalCostCents:listed.originalCostCents};
+        originalCostCents:listed.originalCostCents},
+        listed.priceCents,listed.costCents);
   }
   if(product) indexProducts([product]);
   let related:Product[]=[]; let moreToLove:Product[]=[];

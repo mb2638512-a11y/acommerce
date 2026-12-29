@@ -5,7 +5,7 @@ import { getLiveCatalog, clearCatalogCache, catalogStats } from "@/lib/catalog";
 import { listOrders, getOrder, updateOrder } from "@/lib/orders";
 import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
 import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct, listCoupons, addCoupon } from "@/lib/settings";
-import { searchAliExpress, getAliCategories } from "@/lib/catalog";
+import { searchAliExpress, getAliCategories, categorySyncStatus, expandCategoryBatch, syncFeedNames } from "@/lib/catalog";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { listQuestions, answerQuestion } from "@/lib/questions";
 
@@ -64,6 +64,8 @@ async function getAdmin(req:Request){
   // Live catalog access hai, stored products 0 (111M storage sync nahi hota).
   catalogMode:"live", storedProducts:0,
   categoriesDeep:!!cats?.deep, categoriesSyncing:!!cats?.syncing,
+  // Deep sync asal status: total/expanded/pending/last sync/feed totals.
+  sync:await categorySyncStatus().catch(()=>null),
  };
  const bySource=(s:string)=>catalog.products.filter(p=>p.source===s).length;
  return NextResponse.json({
@@ -204,6 +206,11 @@ async function postAdmin(req:Request){
      }catch{ failed++; }
    }
    return NextResponse.json({ok:true,checked:targets.length,synced,failed}); }
+ if(b.action==="syncCategories"){
+   // Admin manual deep-sync batch (automation bhi har run mein yahi karta hai).
+   const batch=await expandCategoryBatch(60);
+   await syncFeedNames().catch(()=>[]);
+   return NextResponse.json({ok:true,batch,sync:await categorySyncStatus().catch(()=>null)}); }
  if(b.action==="answerQuestion"){
    const ok=await answerQuestion(cleanText(b.id,40),cleanText(b.answer,1000));
    return NextResponse.json({ok,questions:await listQuestions().catch(()=>[])}); }

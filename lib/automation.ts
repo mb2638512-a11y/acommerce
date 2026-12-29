@@ -1,5 +1,6 @@
 import { listOrders, updateOrder } from "./orders";
 import { supplierTracking } from "./ds";
+import { expandCategoryBatch, syncFeedNames, categorySyncStatus } from "./catalog";
 
 // Automation engine — /api/cron/automation se chalta hai (CRON_SECRET protect).
 // Kaam: 1) sab active orders ka tracking sync, 2) 48h se purane unpaid
@@ -15,6 +16,8 @@ export type AutomationReport = {
   supplierUnpaid: { id: string; supplierOrderId?: string; amountCents: number; ageHours: number }[];
   supplierUnpaidTotalCents: number;
   newOrders: string[];
+  categorySync: Awaited<ReturnType<typeof expandCategoryBatch>> | null;
+  syncStatus: Awaited<ReturnType<typeof categorySyncStatus>> | null;
 };
 
 const HOUR = 3600_000;
@@ -26,7 +29,7 @@ export async function runAutomation(): Promise<AutomationReport> {
     checkedAt: new Date(now).toISOString(),
     trackingChecked: 0, trackingSynced: 0, trackingFailed: 0,
     expiredUnpaid: [], supplierUnpaid: [], supplierUnpaidTotalCents: 0,
-    newOrders: [],
+    newOrders: [], categorySync: null, syncStatus: null,
   };
 
   for (const o of orders) {
@@ -79,5 +82,13 @@ export async function runAutomation(): Promise<AutomationReport> {
       } catch { report.trackingFailed += 1; }
     }
   }
+  // Deep category sync: har automation run mein agla batch expand hota hai
+  // (D1 mein jama, rate-limit safe, 429 par backoff). 547 se 9k+ ki taraf
+  // count asal mein barhta rehta hai; feed names bhi taaza hote hain.
+  try {
+    report.categorySync = await expandCategoryBatch(60);
+    await syncFeedNames().catch(() => []);
+    report.syncStatus = await categorySyncStatus().catch(() => null);
+  } catch { /* sync fail ho to orders automation par asar nahi */ }
   return report;
 }

@@ -9,7 +9,7 @@ export async function GET(req:Request){
   const limit=Math.min(Math.max(Number(u.searchParams.get("limit")||100)||100,1),200);
   const offset=Math.max(Number(u.searchParams.get("offset")||0)||0,0);
   const parent=u.searchParams.get("parent")||"";
-  const {categories,total,connected,error,deep,syncing,topTotal}=await getAliCategories(8000);
+  const {categories,total,connected,error,deep,syncing,topTotal,lastSyncAt,complete,pendingExpand}=await getAliCategories(8000);
   // parent=0 sirf top categories, parent=<id> uski subcategories.
   const ids=new Set(categories.map(c=>c.id));
   const scoped=parent==="0"
@@ -22,5 +22,5 @@ export async function GET(req:Request){
     return n.includes(q)||tokens.every(t=>n.includes(t)); }):scoped;
   return NextResponse.json({categories:filtered.slice(offset,offset+limit),
     total:filtered.length,allCategories:total,deep:!!deep,syncing:!!syncing,topCategories:topTotal||0,
-    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:0,autoSyncSeconds:3600},{headers:{"Cache-Control":"no-store"}});
+    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:total,lastSyncAt:lastSyncAt||null,complete:!!complete,pendingExpand:pendingExpand||0,autoSyncSeconds:3600},{headers:{"Cache-Control":"no-store"}});
 }

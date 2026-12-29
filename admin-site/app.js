@@ -46,6 +46,15 @@ function render() {
     ["Live catalog products (not stored)", Number(d.productsLive || 0).toLocaleString()],
     ["Categories (deep sync" + (d.categoriesSyncing ? ", syncing…" : "") + ")", d.categories],
   ];
+  const sy = d.sync || {};
+  if (sy.categoriesTotal != null) stats.push(
+    ["Categories expanded / pending", (sy.expanded || 0) + " / " + (sy.pendingExpand || 0)],
+    ["Category sync complete", sy.complete ? "Yes" : "No — still expanding"],
+    ["Last category sync", sy.lastSyncAt ? new Date(sy.lastSyncAt).toLocaleString() : "—"],
+    ["Supplier feeds", sy.feedCount || 0],
+    ["Feed products (sum, overlap)", Number(sy.feedProductsSum || 0).toLocaleString()],
+    ["Product categories merged", sy.productCategoriesMerged || 0],
+  );
   $("stats").innerHTML = stats.map(([label, value]) =>
     `<div class="stat"><b>${esc(value ?? 0)}</b><span>${esc(label)}</span></div>`).join("");
 
@@ -191,6 +200,13 @@ $("settings-form").addEventListener("submit", (e) => {
     autoTrackingSync: $("set-auto-track").checked,
   }), "Settings saved.");
 });
+$("sync-categories").addEventListener("click", () =>
+  act(async () => {
+    const r = await post({ action: "syncCategories" });
+    notice("Categories now " + (r.sync?.categoriesTotal ?? r.batch?.total ?? "?") +
+      " (+" + (r.batch?.added || 0) + " this batch, " +
+      (r.sync?.pendingExpand ?? "?") + " pending).");
+  }, ""));
 $("sync-tracking").addEventListener("click", () =>
   act(async () => {
     const r = await post({ action: "syncAllTracking" });

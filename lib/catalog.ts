@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { readKeys, type Product } from "./db";
 import { cleanProductDescription } from "./description";
 import { getSettings, listFeatured } from "./settings";
+import { getD1Raw } from "./orders";
 
 // Museshop — sirf AliExpress. Printful/Printify/CJ/DummyJSON hata diye gaye.
 // LIVE CATALOG ACCESS, STORED PRODUCTS = 0: 111M+ catalog storage/RAM mein
@@ -36,7 +37,6 @@ const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
 // cache hi chalega taake store kabhi khaali na dikhe.
 const PAGE_STALE_MS = 24*60*60*1000; // purana cache 24h tak foran, fresh peeche
 const inflight = new Map<string,Promise<RemotePage>>();
-const CATEGORY_TTL = AUTO_SYNC.categoriesSeconds*1000;
 let lastStatus: SourceStatus = {supplier:"aliexpress",connected:false,products:0,priced:0,error:"AliExpress keys not saved yet"};
 let lastSyncedAt: string|null = null;
 
@@ -119,6 +119,15 @@ function aliRow(raw:any, category="Museshop"):Product{
   const rawCategory=String(pick(p,["itemTopCategoryName","topCategoryName","categoryName","category_name",
       "firstLevelCategoryName","first_level_category_name","second_level_category_name","category"])||category);
   const brandRaw=String(pick(p,["brandName","brand_name","brand"])||"").trim().slice(0,60);
+  // Product ke sath aayi category id/name deep sync mein merge hoti hai —
+  // har search/feed se categories barhti rehti hain (har side se sync).
+  const topCatId=pick(p,["itemTopCategoryId","topCategoryId","firstLevelCategoryId","first_level_category_id"]);
+  const topCatName=pick(p,["itemTopCategoryName","topCategoryName","firstLevelCategoryName","first_level_category_name"]);
+  if(topCatId&&topCatName) noteProductCategory(String(topCatId),String(topCatName),"0");
+  const subCatId=pick(p,["secondLevelCategoryId","second_level_category_id","categoryId","category_id"]);
+  const subCatName=pick(p,["secondLevelCategoryName","second_level_category_name","categoryName","category_name"]);
+  if(subCatId&&subCatName&&String(subCatId)!==String(topCatId||""))
+    noteProductCategory(String(subCatId),String(subCatName),topCatId?String(topCatId):"0");
   return { id:`ms-${id}`, name:title,
     description:title,
     // Public label par supplier ka naam kabhi nahi.
@@ -221,9 +230,16 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
     "hair dryer","yoga mat","toy car","wall clock","desk lamp","winter gloves","pet supplies"];
   // Feed variety: aadhe pages keyword, aadhe asal top-category naam rotate —
   // homepage par har page mukhtalif qisam ke products dikhenge.
-  const feedCats=(catCache?.data||[]).filter(c=>c.parentId==="0"||c.parentId==="").map(c=>c.name);
-  const feedPick=feed&&feedCats.length&&page%2===0
-    ? feedCats[Math.floor(page/2)%feedCats.length]
+  // Feed har side se: broad keywords, top+deep categories (9k sync se),
+  // aur supplier feed names — page ke hisaab se rotate, poora catalog
+  // explore hota hai, sirf chand keywords par nahi rukta.
+  const allCats=catList();
+  const feedPool=[...FEED_KEYWORDS,
+    ...allCats.filter(c=>(c.depth??0)<=1).map(c=>c.name),
+    ...allCats.filter(c=>(c.depth??0)>=2).map(c=>c.name),
+    ...feedNames.map(f=>f.name.replace(/[_-]+/g," "))];
+  const feedPick=feed&&feedPool.length
+    ? feedPool[(Math.max(page,1)-1)%feedPool.length]
     : FEED_KEYWORDS[(Math.max(page,1)-1)%FEED_KEYWORDS.length];
   const keyword=(q||feedPick).slice(0,200);
   const r=await aliCall("aliexpress.ds.text.search",{
@@ -276,20 +292,164 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   return data;
 }
 
-export type AliCategory = { id:string; name:string; parentId:string; depth?:number };
+export type AliCategory = { id:string; name:string; parentId:string; depth?:number; source?:string };
 export type AliCategoriesResult = { categories:AliCategory[]; total:number; connected:boolean;
-  error?:string; deep?:boolean; syncing?:boolean; topTotal?:number };
-// Categories gehra sync: ds.category.get parent 0 sirf upar ki satah deta hai
-// (live par 547). Asal kul tadaad ke liye har category ko parent bana kar uski
-// subcategories bhi laate hain (BFS, depth 4 tak, batch parallel, call cap).
-// Count hamesha asal fetched count hai — fake 5,900/10k kabhi nahi. Cap ya
-// rate-limit par jitna aa gaya wahi count hai aur syncing/partial label lagta hai.
-const CATEGORY_DEEP_TTL = 6*60*60*1000; // gehra sync 6 ghante cache
-const CATEGORY_MAX_CALLS = 600;          // ek sync mein zyada se zyada API calls
-const CATEGORY_CONCURRENCY = 6;          // parallel calls (rate-limit ka khayal)
-const CATEGORY_MAX_DEPTH = 4;            // top(0) -> sub -> sub-sub -> sub-sub-sub
-let catCache:{at:number;data:AliCategory[];deep:boolean;complete:boolean}|null=null;
-let catInflight:Promise<void>|null=null;
+  error?:string; deep?:boolean; syncing?:boolean; topTotal?:number;
+  lastSyncAt?:string|null; complete?:boolean; pendingExpand?:number };
+export type CategorySyncReport = { total:number; topTotal:number; expanded:number;
+  pendingExpand:number; complete:boolean; calls:number; failures:number;
+  added:number; backoffUntil:string|null; lastBatchAt:string|null; lastSyncAt:string|null };
+export type FeedName = { name:string; productCount:number|null };
+// Categories DEEP SYNC (Boss: 9k+ categories sab ek sath, har side se):
+// supplier ka pehla jawab sirf 547 deta hai (live verify 2026-12-30), asal
+// kul tadaad hazaron mein hai. Is liye:
+//  1) Har category ko parent bana kar uske bachay recursively (BFS).
+//  2) Jo mil jaye wo D1 table `categories` mein jama — isolate mare ya
+//     deploy ho, sync wahi se aage barhta hai, shuru se kabhi nahi.
+//  3) Automation har run mein agla batch expand karta hai (rate-limit safe:
+//     chhota batch, concurrency 4, 429/error par backoff, hammer kabhi nahi).
+//  4) Products se milne walay category id/name aur feed names bhi merge.
+// Count hamesha asal fetched count hai — fake 9k kabhi nahi likha jata;
+// jitna sync hua utna hi count, baaki pendingExpand mein saaf dikhta hai.
+const CATEGORY_MAX_DEPTH = 6;
+const CATEGORY_CONCURRENCY = 4;
+type CatRow = AliCategory & { expanded:number }; // 0=nahi,1=parent-mode,2=mukammal
+const catStore = new Map<string,CatRow>();
+let catLoadedAt = 0;               // D1 se aakhri load
+let catInflight: Promise<CategorySyncReport>|null = null;
+let catState: Record<string,string> = {};
+let feedNames: FeedName[] = [];
+let feedNamesAt = 0;
+const pendingProductCats = new Map<string,AliCategory>();
+let productCatsMerged = 0;
+
+function catDepths(): Map<string,number> {
+  const depth = new Map<string,number>();
+  const of = (c:CatRow, seen=new Set<string>()):number => {
+    if (depth.has(c.id)) return depth.get(c.id)!;
+    if (!c.parentId || c.parentId==="0" || seen.has(c.id)) { depth.set(c.id,0); return 0; }
+    const parent = catStore.get(c.parentId);
+    if (!parent) { depth.set(c.id,1); return 1; }
+    seen.add(c.id);
+    const d = of(parent,seen)+1; depth.set(c.id,d); return d;
+  };
+  for (const c of catStore.values()) of(c);
+  return depth;
+}
+function catList(): AliCategory[] {
+  const depths = catDepths();
+  return [...catStore.values()]
+    .map(c=>({id:c.id,name:c.name,parentId:c.parentId,depth:depths.get(c.id)??0,source:c.source}))
+    .sort((a,b)=>(a.depth!-b.depth!)||a.name.localeCompare(b.name));
+}
+function pendingExpandIds(): string[] {
+  const depths = catDepths();
+  return [...catStore.values()]
+    .filter(c=>c.expanded<2 && (depths.get(c.id)??9)<CATEGORY_MAX_DEPTH)
+    .sort((a,b)=>((depths.get(a.id)??9)-(depths.get(b.id)??9))||a.expanded-b.expanded)
+    .map(c=>c.id);
+}
+
+// --- D1 persistence (categories + sync state) ---
+let catTablesReady: Promise<boolean>|null = null;
+async function catDb(): Promise<any|null> {
+  try {
+    const db = await getD1Raw();
+    if (!db) return null;
+    if (!catTablesReady) catTablesReady = (async()=>{
+      try {
+        const stmts = [
+          db.prepare(`CREATE TABLE IF NOT EXISTS categories (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT '0',
+            source TEXT NOT NULL DEFAULT 'api', expanded INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL)`),
+          db.prepare(`CREATE TABLE IF NOT EXISTS category_sync_state (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL)`),
+        ];
+        if (db.batch) await db.batch(stmts); else for (const s of stmts) await s.run();
+        return true;
+      } catch { catTablesReady=null; return false; }
+    })();
+    return (await catTablesReady) ? db : null;
+  } catch { return null; }
+}
+async function loadCategoriesFromD1(force=false): Promise<boolean> {
+  if (!force && catLoadedAt && Date.now()-catLoadedAt < 5*60_000) return catStore.size>0;
+  const db = await catDb(); if (!db) return false;
+  try {
+    const rows = await db.prepare(
+      "SELECT id,name,parent_id,source,expanded FROM categories").all();
+    for (const r of rows?.results||[]) {
+      const id=String(r.id);
+      if (!catStore.has(id)) catStore.set(id,{id,name:String(r.name),
+        parentId:String(r.parent_id||"0"),source:String(r.source||"api"),
+        expanded:Number(r.expanded)||0});
+      else { const cur=catStore.get(id)!;
+        cur.expanded=Math.max(cur.expanded,Number(r.expanded)||0); }
+    }
+    const st = await db.prepare("SELECT key,value FROM category_sync_state").all();
+    for (const r of st?.results||[]) catState[String(r.key)] = String(r.value);
+    if (catState.feed_names) { try { feedNames = JSON.parse(catState.feed_names); } catch {} }
+    feedNamesAt = Number(catState.feed_names_at||0);
+    productCatsMerged = Number(catState.product_cats_merged||0);
+    catLoadedAt = Date.now();
+    return catStore.size>0;
+  } catch { return false; }
+}
+async function persistCategories(rows:CatRow[]) {
+  if (!rows.length) return;
+  const db = await catDb(); if (!db) return;
+  const now = Date.now();
+  try {
+    for (let i=0;i<rows.length;i+=40) {
+      const chunk = rows.slice(i,i+40);
+      const stmts = chunk.map(c=>db.prepare(
+        `INSERT INTO categories (id,name,parent_id,source,expanded,updated_at)
+         VALUES (?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+           parent_id=CASE WHEN categories.parent_id='0' AND excluded.parent_id<>'0'
+             THEN excluded.parent_id ELSE categories.parent_id END,
+           expanded=MAX(categories.expanded,excluded.expanded),
+           updated_at=excluded.updated_at`)
+        .bind(c.id,c.name,c.parentId||"0",c.source||"api",c.expanded,now));
+      if (db.batch) await db.batch(stmts); else for (const s of stmts) await s.run();
+    }
+  } catch { /* D1 fail ho to memory store chalega, agli dafa phir persist */ }
+}
+async function persistCatState(patch:Record<string,string>) {
+  Object.assign(catState,patch);
+  const db = await catDb(); if (!db) return;
+  try {
+    const stmts = Object.entries(patch).map(([k,v])=>db.prepare(
+      `INSERT INTO category_sync_state (key,value) VALUES (?,?)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind(k,v));
+    if (db.batch) await db.batch(stmts); else for (const s of stmts) await s.run();
+  } catch {}
+}
+
+// Products se category id/name: aliRow har row se uthata hai, yahan merge.
+export function noteProductCategory(id:string,name:string,parentId="0") {
+  id=String(id||"").replace(/[^0-9]/g,""); name=String(name||"").trim().slice(0,120);
+  if (!id || !name || /aliexpress/i.test(name) || isHaramText(name)) return;
+  if (catStore.has(id) || pendingProductCats.size>2000) return;
+  pendingProductCats.set(id,{id,name,parentId:String(parentId||"0"),source:"product"});
+}
+async function flushProductCategories(): Promise<number> {
+  if (!pendingProductCats.size) return 0;
+  const added:CatRow[] = [];
+  for (const c of pendingProductCats.values()) {
+    if (catStore.has(c.id)) continue;
+    const row:CatRow = {...c,expanded:0};
+    catStore.set(c.id,row); added.push(row);
+  }
+  pendingProductCats.clear();
+  if (added.length) {
+    productCatsMerged += added.length;
+    await persistCategories(added);
+    await persistCatState({product_cats_merged:String(productCatsMerged)});
+  }
+  return added.length;
+}
 
 function parseCategories(root:any, into:Map<string,AliCategory>){
   const walk=(v:any)=>{
@@ -304,112 +464,200 @@ function parseCategories(root:any, into:Map<string,AliCategory>){
   walk(root);
   return into;
 }
-function withDepths(cats:AliCategory[]):AliCategory[]{
-  const byId=new Map(cats.map(c=>[c.id,c]));
-  const depthOf=(c:AliCategory,seen=new Set<string>()):number=>{
-    if(c.parentId==="0"||c.parentId===""||seen.has(c.id)) return 0;
-    const parent=byId.get(c.parentId);
-    if(!parent) return 1; // parent list mein nahi — kam az kam sub hai
-    seen.add(c.id);
-    return depthOf(parent,seen)+1;
-  };
-  return cats.map(c=>({...c,depth:depthOf(c)}))
-    .sort((a,b)=>(a.depth!-b.depth!)||a.name.localeCompare(b.name));
-}
-async function fetchCategoryChildren(parentId:string):Promise<AliCategory[]|null>{
+// Ek category ke bachay. Pehle parent_category_id mode; kuch naya na mile to
+// agli dafa category_id mode (supplier kabhi ek param ignore kar deta hai —
+// 547 par rukne ki ek wajah yahi thi). Error alag wapas, taake backoff lage.
+async function fetchCategoryChildren(parentId:string, mode:0|1):
+  Promise<{children:AliCategory[];error?:string}> {
   const r=await aliCall("aliexpress.ds.category.get",
-    {parent_category_id:parentId,language:"en"},1,6000);
-  if(!r||r.data?.error_response) return null;
+    mode===0?{parent_category_id:parentId,language:"en"}
+            :{category_id:parentId,language:"en"},1,6000);
+  if(!r) return {children:[],error:"no-keys"};
+  const err=r.data?.error_response;
+  if(err) return {children:[],error:`${err.code||"error"}: ${err.msg||""}`.trim()};
   const root=r.data?.aliexpress_ds_category_get_response?.resp_result?.result
     ||r.data?.aliexpress_ds_category_get_response?.result||r.data;
   const found=parseCategories(root,new Map());
-  // Sirf asal bachay rakho (response mein parent khud bhi aa sakta hai).
-  return [...found.values()].filter(c=>c.id!==parentId);
+  return {children:[...found.values()].filter(c=>c.id!==parentId)};
 }
-async function syncCategoriesDeep(seed:AliCategory[]){
-  const found=new Map(seed.map(c=>[c.id,c]));
-  const expanded=new Set<string>(["0"]);
-  let calls=0, failures=0, complete=true, noNewStreak=0, prevSize=found.size;
-  // BFS: pehle kam depth wali categories expand karo taake breadth pehle mile.
-  let queue=withDepths([...found.values()])
-    .filter(c=>(c.depth??0)<CATEGORY_MAX_DEPTH).map(c=>c.id);
-  while(queue.length){
-    if(calls>=CATEGORY_MAX_CALLS){ complete=false; break; }
-    const batch=queue.splice(0,Math.min(CATEGORY_CONCURRENCY,CATEGORY_MAX_CALLS-calls))
-      .filter(id=>!expanded.has(id));
-    if(!batch.length) continue;
-    batch.forEach(id=>expanded.add(id));
-    calls+=batch.length;
-    const results=await Promise.all(batch.map(id=>fetchCategoryChildren(id).catch(()=>null)));
-    let batchOk=0;
-    results.forEach((children,i)=>{
-      if(!children){ failures++; return; }
-      batchOk++;
-      for(const child of children){
-        const isNew=!found.has(child.id);
-        if(!isNew) continue; // maujooda parent link kabhi overwrite nahi —
-        // har expansion par overwrite se cycle ban jata tha aur top
-        // categories ghayab ho jati theen (live audit 2026-12-30).
-        // Sirf asal bachay: response parent ya to expand wala ho ya 0.
-        if(child.parentId!=="0"&&child.parentId!==""&&child.parentId!==batch[i]) continue;
-        if(child.parentId==="0"||child.parentId==="") child.parentId=batch[i];
-        found.set(child.id,child);
-        queue.push(child.id);
-      }
-    });
-    // Rate-limit/error par ruk jao — purana/partial cache chalega, count asal.
-    if(batchOk===0){ complete=false; break; }
-    // Seed mein poora tree aa chuka ho to 600 calls zaya na karo:
-    // 10 batch lagataar kuch naya na dein to sync mukammal samjho.
-    const sizeNow=found.size;
-    if(sizeNow===prevSize){ if(++noNewStreak>=10) break; } else noNewStreak=0;
-    prevSize=sizeNow;
-    // Har batch ke baad cache update: count sync ke doran bhi barhta dikhe.
-    catCache={at:Date.now(),data:withDepths([...found.values()]),deep:true,complete:false};
-    // Queue ko depth ke hisaab se dobara tartib do (naye gehray baad mein).
-    const depths=new Map(catCache.data.map(c=>[c.id,c.depth??9]));
-    queue=[...new Set(queue)].filter(id=>!expanded.has(id)&&(depths.get(id)??9)<CATEGORY_MAX_DEPTH)
-      .sort((a,b)=>(depths.get(a)??9)-(depths.get(b)??9));
+async function seedCategories(): Promise<number> {
+  const {children,error} = await fetchCategoryChildren("0",0);
+  if (error || !children.length) return 0;
+  const added:CatRow[] = [];
+  for (const c of children) if (!catStore.has(c.id)) {
+    const row:CatRow={...c,source:"api",expanded:0};
+    catStore.set(c.id,row); added.push(row);
   }
-  catCache={at:Date.now(),data:withDepths([...found.values()]),deep:true,complete};
-  return {calls,failures,complete,total:found.size};
+  await persistCategories(added);
+  return added.length;
 }
+
+// Ek batch expand karo (automation + background). maxCalls supplier calls
+// ki hadd hai; 429/rate error par foran ruk kar backoff state mein save.
+export async function expandCategoryBatch(maxCalls=48): Promise<CategorySyncReport> {
+  const report=():CategorySyncReport=>{
+    const pending=pendingExpandIds().length;
+    return { total:catStore.size,
+      topTotal:[...catStore.values()].filter(c=>!c.parentId||c.parentId==="0"||!catStore.has(c.parentId)).length,
+      expanded:[...catStore.values()].filter(c=>c.expanded>=2).length,
+      pendingExpand:pending, complete:catStore.size>0&&pending===0,
+      calls:0, failures:0, added:0,
+      backoffUntil:catState.backoff_until?new Date(Number(catState.backoff_until)).toISOString():null,
+      lastBatchAt:catState.last_batch_at?new Date(Number(catState.last_batch_at)).toISOString():null,
+      lastSyncAt:catState.last_sync_at?new Date(Number(catState.last_sync_at)).toISOString():null };
+  };
+  if (catInflight) return catInflight;
+  const job=(async():Promise<CategorySyncReport>=>{
+    const out=report();
+    const k=readKeys().aliexpress||{};
+    if(!k.appKey||!k.appSecret) return out;
+    await loadCategoriesFromD1().catch(()=>false);
+    out.added += await flushProductCategories().catch(()=>0);
+    if (!catStore.size) out.added += await seedCategories().catch(()=>0);
+    const backoffUntil=Number(catState.backoff_until||0);
+    if (Date.now()<backoffUntil) return {...report(),added:out.added};
+    let calls=0, failures=0, added=out.added;
+    const touched=new Map<string,CatRow>();
+    while (calls<maxCalls) {
+      const queue=pendingExpandIds().slice(0,Math.min(CATEGORY_CONCURRENCY,maxCalls-calls));
+      if (!queue.length) break;
+      const results=await Promise.all(queue.map(async id=>{
+        const row=catStore.get(id)!;
+        const mode=(row.expanded===0?0:1) as 0|1;
+        return {id,row,mode,...await fetchCategoryChildren(id,mode).catch(
+          ()=>({children:[] as AliCategory[],error:"fetch-fail"}))};
+      }));
+      calls+=queue.length;
+      let batchFailures=0, rateLimited=false;
+      for (const res of results) {
+        if (res.error) { failures++; batchFailures++;
+          if (/429|rate|limit|frequency|too many/i.test(res.error)) rateLimited=true;
+          continue; }
+        let newChildren=0;
+        for (const child of res.children) {
+          if (catStore.has(child.id)) continue;
+          // Parent link kabhi overwrite nahi (cycle wala purana bug).
+          if (child.parentId!=="0"&&child.parentId!==""&&child.parentId!==res.id) continue;
+          const row:CatRow={id:child.id,name:child.name,parentId:res.id,
+            source:"api",expanded:0};
+          catStore.set(child.id,row); touched.set(child.id,row);
+          newChildren++; added++;
+        }
+        // Bachay mile to mukammal; na mile to doosra mode agli dafa.
+        res.row.expanded = newChildren>0 ? 2 : (res.mode===0?1:2);
+        touched.set(res.id,res.row);
+      }
+      if (rateLimited || batchFailures===queue.length) {
+        const waitMs = rateLimited?15*60_000:5*60_000;
+        await persistCatState({backoff_until:String(Date.now()+waitMs),
+          last_error:results.find(r=>r.error)?.error?.slice(0,200)||"batch-fail"});
+        break; // supplier ko hammer nahi — baad mein automation phir chalega
+      }
+      if (calls<maxCalls) await new Promise(s=>setTimeout(s,150));
+    }
+    await persistCategories([...touched.values()]);
+    const now=Date.now();
+    await persistCatState({last_batch_at:String(now),last_sync_at:String(now),
+      total:String(catStore.size),
+      calls_total:String(Number(catState.calls_total||0)+calls),
+      ...(Date.now()>=Number(catState.backoff_until||0)?{backoff_until:"0"}:{})});
+    return {...report(),calls,failures,added};
+  })().catch(()=>report()).finally(()=>{ catInflight=null; });
+  catInflight=job;
+  return job;
+}
+
+// Feed names (ds.feedname.get): promo feeds + unke asal product counts.
+// Homepage feed rotation aur admin sync status mein use hote hain.
+export async function syncFeedNames(force=false): Promise<FeedName[]> {
+  if (!force && feedNames.length && Date.now()-feedNamesAt<6*3600_000) return feedNames;
+  await loadCategoriesFromD1().catch(()=>false);
+  if (!force && feedNames.length && Date.now()-feedNamesAt<6*3600_000) return feedNames;
+  const r=await aliCall("aliexpress.ds.feedname.get",{},1,8000).catch(()=>null);
+  if (!r || r.data?.error_response) return feedNames;
+  const found=new Map<string,FeedName>();
+  const walk=(v:any)=>{
+    if(!v||typeof v!=="object") return;
+    if(Array.isArray(v)){ v.forEach(walk); return; }
+    const name=v.feed_name??v.feedName??v.name;
+    if(name&&typeof name==="string"&&name.length>2&&name.length<120&&!isHaramText(name)){
+      const count=Number(v.product_count??v.productCount??v.count??v.total);
+      if(!found.has(name)) found.set(name,{name,
+        productCount:Number.isFinite(count)&&count>0?count:null});
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(r.data);
+  if (found.size) {
+    feedNames=[...found.values()].slice(0,200);
+    feedNamesAt=Date.now();
+    await persistCatState({feed_names:JSON.stringify(feedNames),
+      feed_names_at:String(feedNamesAt)});
+  }
+  return feedNames;
+}
+export function getFeedNames(): FeedName[] { return feedNames; }
+
+// Admin/automation sync status — asal numbers, customer ko kabhi nahi.
+export async function categorySyncStatus() {
+  await loadCategoriesFromD1().catch(()=>false);
+  const depths=catDepths();
+  const byDepth:Record<string,number>={}; const bySource:Record<string,number>={};
+  for (const c of catStore.values()) {
+    const d=String(depths.get(c.id)??0); byDepth[d]=(byDepth[d]||0)+1;
+    bySource[c.source||"api"]=(bySource[c.source||"api"]||0)+1;
+  }
+  const pending=pendingExpandIds().length;
+  return {
+    categoriesTotal:catStore.size,
+    topCategories:[...catStore.values()]
+      .filter(c=>!c.parentId||c.parentId==="0"||!catStore.has(c.parentId)).length,
+    byDepth, bySource,
+    expanded:[...catStore.values()].filter(c=>c.expanded>=2).length,
+    pendingExpand:pending,
+    complete:catStore.size>0&&pending===0,
+    syncing:!!catInflight,
+    lastSyncAt:catState.last_sync_at?new Date(Number(catState.last_sync_at)).toISOString():null,
+    lastBatchAt:catState.last_batch_at?new Date(Number(catState.last_batch_at)).toISOString():null,
+    backoffUntil:Number(catState.backoff_until||0)>Date.now()
+      ?new Date(Number(catState.backoff_until)).toISOString():null,
+    lastError:catState.last_error||null,
+    supplierCallsTotal:Number(catState.calls_total||0),
+    productCategoriesMerged:productCatsMerged,
+    feeds:feedNames,
+    feedCount:feedNames.length,
+    // Feed product counts ka jama — overlap hota hai, kul catalog NAHI hai.
+    feedProductsSum:feedNames.reduce((s,f)=>s+(f.productCount||0),0),
+    feedNamesAt:feedNamesAt?new Date(feedNamesAt).toISOString():null,
+  };
+}
+
 function categoriesResult(connected=true,error?:string):AliCategoriesResult{
-  const data=catCache?.data||[];
+  const data=catList();
+  const ids=new Set(data.map(c=>c.id));
   return { categories:data, total:data.length, connected, error,
-    deep:!!catCache?.deep, syncing:!!catInflight,
-    topTotal:data.filter(c=>c.parentId==="0"||c.parentId===""||!data.some(p=>p.id===c.parentId)).length };
+    deep:data.length>0, syncing:!!catInflight,
+    topTotal:data.filter(c=>!c.parentId||c.parentId==="0"||!ids.has(c.parentId)).length,
+    lastSyncAt:catState.last_sync_at?new Date(Number(catState.last_sync_at)).toISOString():null,
+    complete:data.length>0&&pendingExpandIds().length===0,
+    pendingExpand:pendingExpandIds().length };
 }
 export async function getAliCategories(waitMs=4000):Promise<AliCategoriesResult>{
-  const now=Date.now();
-  if(catCache?.deep && catCache.complete && now-catCache.at<CATEGORY_DEEP_TTL)
-    return categoriesResult();
-  if(catCache && !catCache.deep && now-catCache.at<CATEGORY_TTL && !catInflight)
-    return categoriesResult();
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret)
     return {categories:[],total:0,connected:false,
       error:"AliExpress keys not saved — categories keys ke baad live aayengi"};
-  if(!catInflight){
-    catInflight=(async()=>{
-      // Seed: parent 0 (upar ki satah). Fail ho to purana cache hi chalega.
-      const seedChildren=await fetchCategoryChildren("0").catch(()=>null);
-      // Purana gehra data seed mein mila lo taake dobara sync par count
-      // peeche na jaye.
-      const merged=new Map((catCache?.data||[]).map(c=>[c.id,c]));
-      (seedChildren||[]).forEach(c=>merged.set(c.id,c));
-      const seed=[...merged.values()];
-      if(!seed.length) return;
-      if(!catCache?.deep)
-        catCache={at:Date.now(),data:withDepths(seed),deep:false,complete:false};
-      await syncCategoriesDeep(seed);
-    })().catch(()=>{}).finally(()=>{ catInflight=null; });
-  }
-  // Pehli dafa cache khaali ho to thoda intezar karo taake count gehra mile;
-  // warna purana cache foran do, sync peeche chalta rahega.
-  if(waitMs>0 && (!catCache || !catCache.deep))
+  await loadCategoriesFromD1().catch(()=>false);
+  // Sync adhoora ho aur aakhri batch ko kuch waqt ho gaya ho to peeche
+  // chhota batch chalao — customer intezar nahi karega, count barhta rahega.
+  const lastBatch=Number(catState.last_batch_at||0);
+  const needsSync=!catStore.size||pendingExpandIds().length>0;
+  if (needsSync && !catInflight && Date.now()-lastBatch>10*60_000
+      && Date.now()>=Number(catState.backoff_until||0))
+    void expandCategoryBatch(catStore.size?24:64).catch(()=>{});
+  if (waitMs>0 && !catStore.size && catInflight)
     await Promise.race([catInflight,new Promise(r=>setTimeout(r,waitMs))]);
-  if(catCache?.data.length) return categoriesResult();
+  if (catStore.size) return categoriesResult();
   return {categories:[],total:0,connected:false,syncing:!!catInflight,
     error:"AliExpress categories nahi mili — approval check karein"};
 }
@@ -482,7 +730,11 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const SEGMENT_PAGES=240;
   const MODIFIERS=["men","women","kids","sport","casual","summer","winter",
     "fashion","outdoor","travel","home","office","school","party","style",
-    "new","classic","modern","daily","gift","premium","comfort","lightweight","colorful"];
+    "new","classic","modern","daily","gift","premium","comfort","lightweight","colorful",
+    "men sport","women fashion","kids school","outdoor travel","home daily",
+    "office style","summer casual","winter warm","party gift","premium quality",
+    "small","large","mini","portable","electric","wireless","leather","cotton",
+    "plastic","metal","wooden","vintage","cute","professional","family","baby"];
   const SORT_ROTATION=["trending","price-asc","price-desc","rating"]
     .filter(x=>x!==sort);
   const MAX_SEGMENT=MODIFIERS.length+SORT_ROTATION.length; // segment 0 asal

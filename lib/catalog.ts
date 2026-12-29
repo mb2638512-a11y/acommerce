@@ -18,6 +18,16 @@ export type RemotePage = { products:Product[]; total:number|null; status:SourceS
 export const ALI_CATEGORIES = ["Electronics","Phones & Accessories","Fashion","Home & Garden","Beauty & Health","Sports & Outdoors","Toys & Hobbies","Automotive","Jewelry & Watches","Bags & Shoes"];
 
 const pageCache = new Map<string,{at:number;data:RemotePage}>();
+// Listed products ka chhota index (30 min): detail API fail ho ya doosra
+// isolate ho to bhi listed product "not found" na ho — basic detail yahin se.
+const productIndex = new Map<string,{at:number;product:Product}>();
+const PRODUCT_INDEX_TTL = 30*60*1000, PRODUCT_INDEX_MAX = 3000;
+function indexProducts(list:Product[]){
+  const now=Date.now();
+  for(const p of list){ if(p.externalId&&p.priceCents>0) productIndex.set(p.externalId,{at:now,product:p}); }
+  while(productIndex.size>PRODUCT_INDEX_MAX)
+    productIndex.delete(productIndex.keys().next().value as string);
+}
 export const AUTO_SYNC = { productPageSeconds: 60, categoriesSeconds: 60*60, frontendSeconds: 60 } as const;
 const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
 // Stale-while-revalidate: fresh 60s, phir 10 min tak purana cache foran
@@ -240,6 +250,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   const totalRaw=pick(result,["totalCount","total_record_count","total_count","total","recordCount","count"])
     ??pick(wrap,["totalCount","total_record_count","total_count","total"]);
   const total=totalRaw!=null&&Number.isFinite(Number(totalRaw))?Number(totalRaw):null;
+  indexProducts(products);
   lastSyncedAt=new Date().toISOString();
   // Debug: products 0 hon to sirf raw KEYS (values kabhi nahi, secret kabhi nahi).
   let debug="";
@@ -458,53 +469,168 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     sources:[remote.status] as SourceStatus[] };
 }
 
+// --- Product detail (ds.product.get) ---
+// ROOT CAUSE (2026-12-29 live HTTP 500): AliExpress TOP gateway list DTOs ko
+// array nahi, wrapper object mein deta hai —
+// ae_item_sku_info_dtos: { ae_item_sku_info_d_t_o: [...] }.
+// Purana code us par .map() chalata tha, TypeError, API 500, page par
+// "Product not found" har product par. Ab har shape handle hota hai aur
+// detail fail ho to listed-product fallback hai (neeche getLiveProduct).
+export function parseProductId(id:string){
+  const raw=String(id||"").trim();
+  const m=raw.match(/^(?:ms|aliexpress)-(\d{6,})$/i)||raw.match(/^(\d{6,})$/);
+  return m?m[1]:"";
+}
+function asArray(v:any):any[]{
+  if(Array.isArray(v)) return v;
+  if(v&&typeof v==="object"){
+    for(const k of ["ae_item_sku_info_d_t_o","ae_item_sku_info_dto","ae_sku_property_d_t_o",
+      "ae_sku_property_dto","sku","skus","item","items","list","data","result","string","image_url","image_urls"])
+      if(Array.isArray(v[k])) return v[k];
+    for(const val of Object.values(v)) if(Array.isArray(val)&&val.length) return val;
+    return [v];
+  }
+  return [];
+}
+function imageList(v:any):string[]{
+  if(!v) return [];
+  if(Array.isArray(v)) return v.flatMap(imageList);
+  if(typeof v==="object") return imageList(v.image_urls??v.imageUrls??v.images??v.string??v.image_url??v.url??"");
+  return String(v).split(/[;,]/).map(x=>x.trim()).filter(x=>/^https?:\/\//.test(x));
+}
+function findDetailResult(root:any):any{
+  const isDetail=(v:any)=>v&&typeof v==="object"&&
+    (v.ae_item_base_info_dto||v.ae_item_sku_info_dtos||v.ae_item_sku_info_dto||v.subject);
+  const paths=[root?.data?.aliexpress_ds_product_get_response?.result,
+    root?.data?.aliexpress_ds_product_get_response?.resp_result?.result,
+    root?.aliexpress_ds_product_get_response?.result,
+    root?.aliexpress_ds_product_get_response?.resp_result?.result,
+    root?.data?.resp_result?.result,root?.resp_result?.result,
+    root?.data?.result,root?.result,root?.data,root];
+  for(const cand of paths) if(isDetail(cand)) return cand;
+  // BFS fallback (list mapping jaisa): kahin bhi detail-jaisa object.
+  const seen=new Set<any>(); const queue:[any,number][]=[[root,0]];
+  while(queue.length){
+    const [v,d]=queue.shift()!;
+    if(!v||typeof v!=="object"||seen.has(v)||d>6) continue;
+    seen.add(v);
+    if(isDetail(v)) return v;
+    (Array.isArray(v)?v:Object.values(v)).forEach(x=>queue.push([x,d+1]));
+  }
+  return null;
+}
+export function mapDsProductDetail(root:any,pid:string):Product|null{
+  const res=findDetailResult(root);
+  if(!res) return null;
+  const base=res.ae_item_base_info_dto||res.base_info_dto||res.base_info||res;
+  const title=String(pick(base,["subject","title","product_title","name"])||"").trim();
+  if(!title) return null;
+  const skuRaw=res.ae_item_sku_info_dtos??res.ae_item_sku_info_dto??res.sku_info_dtos
+    ??base.ae_item_sku_info_dtos;
+  const skus=asArray(skuRaw)
+    .map((x:any)=>{
+      const cents=moneyCents(pick(x,["offer_sale_price","offerSalePrice","sale_price","salePrice",
+        "sku_price","skuPrice","price","app_sale_price"]));
+      const original=moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"]));
+      const props=asArray(x.ae_sku_property_dtos??x.sku_property_list??x.ae_sku_property_dto)
+        .map((pr:any)=>String(pick(pr,["property_value_definition_name","sku_property_value",
+          "property_value_name","value"])||"").trim()).filter(Boolean);
+      const attr=String(pick(x,["sku_attr","skuAttr"])||"");
+      return { raw:x, _cents:cents, _original:original>cents?original:0,
+        _stock:Number(pick(x,["sku_available_stock","s_k_u_available_stock","stock","inventory"])||0)||0,
+        _label:(props.join(" · ")||attr.replace(/\d+:\d+#?/g,"").replace(/[;|]/g," · ").trim()).slice(0,80)||"Standard",
+        _attr:attr.slice(0,200) };
+    })
+    .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
+  const best=skus.find((x:any)=>x._stock>0)||skus[0];
+  const baseCents=moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"]));
+  const costCents=best?best._cents:baseCents;
+  const images=[...new Set([...imageList(res.ae_multimedia_info_dto),...imageList(base.image_urls),
+    ...imageList(base.image_url),...imageList(res.image_urls)])];
+  const desc=String(pick(base,["mobile_detail","detail","description"])||"")
+    .replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,1500);
+  const sold=Number(String(pick(base,["sales_count","sold_count","orders","trade_count"])??"").replace(/[^0-9]/g,""));
+  const logistics=res.logistics_info_dto||res.ae_logistics_info_dto||{};
+  const product:Product={...aliRow({itemId:pick(base,["product_id","productId","item_id"])||pid,
+      title,targetSalePrice:costCents/100,
+      targetOriginalPrice:best?best._original/100:0,
+      itemMainPic:images[0]||"",
+      score:pick(base,["avg_evaluation_rating","evaluation_rate","rating","score"]),
+      categoryName:pick(base,["category_name","first_level_category_name","categoryName"])}),
+    description:desc||title, images,
+    stock:skus.length?skus.reduce((s:number,x:any)=>s+x._stock,0):99,
+    ...(sold>0?{soldCount:sold}:{}),
+    ...(logistics.delivery_time||logistics.estimated_delivery_time
+      ?{deliveryDays:String(logistics.delivery_time||logistics.estimated_delivery_time)}:{}),
+    ...(best?.raw?.sku_id||best?.raw?.skuId?{skuId:String(best.raw.sku_id??best.raw.skuId)}:{}),
+    ...(best?{skuAttr:best._attr}:{}),
+    variants:skus.slice(0,24).map((x:any)=>({
+      skuId:x.raw.sku_id||x.raw.skuId?String(x.raw.sku_id??x.raw.skuId):undefined,
+      skuAttr:x._attr,label:x._label,
+      priceCents:pricer()(x._cents).priceCents,costCents:x._cents,stock:x._stock }))};
+  if(product.stock<=0&&best) product.stock=best._stock||99;
+  return product;
+}
+
 export async function getLiveProduct(id:string){
   await refreshMarkup();
+  const pid=parseProductId(id);
+  if(!pid) return { product:null, related:[] as Product[] };
   let product:Product|null=null;
-  // Real-time: product/order price pehle fresh AliExpress API se verify;
-  // API fail ho to sirf 60-second RAM cache fallback hai.
-  if(id.startsWith("ms-")||id.startsWith("aliexpress-")){
-    // Cache miss (doosra Worker isolate): product-detail API try.
-    const pid=id.replace(/^(ms|aliexpress)-/,"").replace(/[^0-9]/g,"");
-    if(pid){
-      const r=await aliCall("aliexpress.ds.product.get",{product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"});
-      const res=r?.data?.aliexpress_ds_product_get_response?.result||r?.data?.result;
-      const base=res?.ae_item_base_info_dto; const skus=(res?.ae_item_sku_info_dtos||[])
-        .map((x:any)=>({...x,_cents:moneyCents(x.offer_sale_price??x.sku_price),
-          _stock:Number(x.sku_available_stock??x.s_k_u_available_stock)||0}))
-        .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
-      const best=skus.find((x:any)=>x._stock>0)||skus[0];
-      const images=String(res?.ae_multimedia_info_dto?.image_urls||base?.image_urls||"")
-        .split(/[;,]/).map((x:string)=>x.trim()).filter(Boolean);
-      const desc=String(base?.mobile_detail||base?.detail||"")
-        .replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,1500);
-      const found=base?{...aliRow({itemId:base.product_id||pid,title:base.subject,
-        targetSalePrice:best?best._cents/100:0,itemMainPic:images[0]||"",
-        score:base.avg_evaluation_rating}),
-        description:desc||base.subject||"", images,
-        stock:skus.reduce((sum:number,x:any)=>sum+x._stock,0)||99,
-        soldCount:Number(base.sales_count)||undefined,
-        deliveryDays:res?.logistics_info_dto?.delivery_time?String(res.logistics_info_dto.delivery_time):undefined,
-        skuId:best?.sku_id?String(best.sku_id):undefined,
-        skuAttr:best?.sku_attr?String(best.sku_attr):undefined,
-        variants:skus.slice(0,24).map((x:any)=>({
-          skuId:x.sku_id?String(x.sku_id):undefined,
-          skuAttr:String(x.sku_attr||"").slice(0,200),
-          label:String(x.sku_attr||"").replace(/\d+:\d+#?/g,"").replace(/[;|]/g," · ").trim().slice(0,80)||"Standard",
-          priceCents:pricer()(x._cents).priceCents,
-          costCents:x._cents, stock:x._stock,
-        }))}:null;
-      const okFound=found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`)?found:null;
-      if(okFound) product=okFound;
+  // 1) Fresh detail API (price server-verify yahin se hoti hai).
+  try{
+    const r=await aliCall("aliexpress.ds.product.get",
+      {product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"});
+    if(r&&!r.data?.error_response){
+      const found=mapDsProductDetail(r.data,pid);
+      if(found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`))
+        product=found;
+      else if(found&&!isHaramText(`${found.name} ${found.category}`))
+        product=found; // price 0 ho to fallback se price merge hoga
     }
-  }
-  if(!product){
-    for(const {data,at} of pageCache.values()){
-      if(Date.now()-at>=PAGE_TTL) continue;
-      product=data.products.find(p=>p.id===id.replace(/^aliexpress-/,"ms-")&&p.priceCents>0)||null;
-      if(product) break;
+  }catch{ /* detail fail — fallback chain neeche hai, crash kabhi nahi */ }
+  // 2) Fallback: listed product kabhi "not found" na ho.
+  if(!product||product.priceCents<=0){
+    const refreshPrice=(p:Product):Product=>{
+      if(p.costCents<=0) return p;
+      const priceCents=pricer()(p.costCents).priceCents;
+      const compareAtCents=p.compareAtCents>p.priceCents&&p.priceCents>0
+        ?Math.round(p.compareAtCents*priceCents/p.priceCents):priceCents;
+      return {...p,priceCents,compareAtCents};
+    };
+    let fallback:Product|null=null;
+    const indexed=productIndex.get(pid);
+    if(indexed&&Date.now()-indexed.at<PRODUCT_INDEX_TTL) fallback=indexed.product;
+    if(!fallback) for(const {data} of pageCache.values()){
+      fallback=data.products.find(p=>p.externalId===pid&&p.priceCents>0)||null;
+      if(fallback) break;
     }
+    if(!fallback){
+      const featured=await listFeatured().catch(()=>[]);
+      const f=featured.find((x:any)=>String(x.externalId)===pid&&x.costCents>0);
+      if(f) fallback={ id:`ms-${pid}`, name:f.name, description:f.name,
+        category:/aliexpress/i.test(f.category||"")?"Museshop":f.category,
+        ...pricer()(f.costCents), stock:99, sku:`MS-${pid}`, imageUrl:f.imageUrl,
+        rating:f.rating||4.5, soldCount:f.soldCount, source:"aliexpress",
+        externalId:pid, active:true };
+    }
+    if(!fallback){
+      // Aakhri rasta: id ko keyword bana kar live search, sirf exact match.
+      const searched=await searchAliExpress(pid,1,20).catch(()=>null);
+      fallback=searched?.products.find(p=>p.externalId===pid&&p.priceCents>0)||null;
+    }
+    if(fallback&&!isHaramText(`${fallback.name} ${fallback.category}`)){
+      fallback=refreshPrice(fallback);
+      product=product&&product.priceCents<=0
+        ?{...fallback,description:product.description||fallback.description,
+           images:product.images?.length?product.images:fallback.images,
+           variants:product.variants?.length?product.variants:fallback.variants,
+           skuId:product.skuId||fallback.skuId,skuAttr:product.skuAttr||fallback.skuAttr,
+           deliveryDays:product.deliveryDays||fallback.deliveryDays}
+        :fallback;
+    }else if(product&&product.priceCents<=0) product=null;
   }
+  if(product) indexProducts([product]);
   let related:Product[]=[];
   if(product){
     const rel=await searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,8).catch(()=>null);

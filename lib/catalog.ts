@@ -44,7 +44,17 @@ function pricer(){
   return (costCents:number)=>{ const priceCents=costCents>0?Math.round(costCents*(1+markup/100)):0;
     return { costCents, priceCents, compareAtCents:priceCents>0?Math.round(priceCents*1.25):0 }; };
 }
-const moneyCents=(v:any)=>{ const n=parseFloat(String(v??"").replace(/[^0-9.]/g,"")); return Number.isFinite(n)?Math.round(n*100):0; };
+const moneyCents=(v:any):number=>{
+  // Price kabhi number, kabhi "US $1.23", kabhi range "1.00 - 2.00",
+  // kabhi object {value|amount|price|formattedPrice} aata hai — sab handle.
+  if(v&&typeof v==="object")
+    return moneyCents(v.value??v.amount??v.price??v.salePrice??v.formattedPrice??v.formatted_price??v.text??"");
+  const m=String(v??"").replace(/,/g,"").match(/\d+(?:\.\d+)?/);
+  const n=m?parseFloat(m[0]):NaN;
+  return Number.isFinite(n)?Math.round(n*100):0;
+};
+const pick=(p:any,keys:string[])=>{ for(const k of keys){ const v=p?.[k];
+  if(v!==undefined&&v!==null&&v!=="") return v; } return undefined; };
 // Halal filter (Boss ka rule): haram/ghalat products kabhi store mein nahi aayenge.
 const HARAM_TERMS = [
   "alcohol","wine","beer","whisky","whiskey","vodka","liquor","champagne","tequila","gin bottle","rum bottle",
@@ -57,15 +67,68 @@ const HARAM_TERMS = [
 ];
 const haramRe = new RegExp(`\\b(${HARAM_TERMS.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")})\\b`,"i");
 export function isHaramText(text:string){ return haramRe.test(String(text||"")); }
-function aliRow(p:any, category="AliExpress"):Product{
+function aliRow(raw:any, category="AliExpress"):Product{
   const price=pricer();
-  const id=String(p.itemId??p.product_id??"");
-  const title=p.title||p.product_title||"AliExpress product";
+  // Row kabhi {item:{...}} / {product:{...}} mein lapeta aata hai.
+  const p=(raw&&(raw.item||raw.product||raw.data)&&typeof (raw.item||raw.product||raw.data)==="object"
+    &&pick(raw.item||raw.product||raw.data,["title","product_title","subject","itemId","item_id","product_id"]))
+    ?(raw.item||raw.product||raw.data):(raw||{});
+  const id=String(pick(p,["itemId","item_id","productId","product_id","id","itemid","productIdStr","item_id_str"])??"")
+    .replace(/[^0-9]/g,"");
+  const title=String(pick(p,["title","product_title","productTitle","itemTitle","subject","name"])||"AliExpress product");
+  const costCents=moneyCents(pick(p,["targetSalePrice","target_sale_price","salePrice","sale_price",
+    "offerSalePrice","offer_sale_price","appSalePrice","app_sale_price","discountPrice","discount_price",
+    "price","minPrice","min_price","skuPrice","sku_price","formattedPrice","formatted_price",
+    "targetOriginalPrice","target_original_price","originalPrice","original_price","maxPrice","max_price"])
+    ??pick(p.priceInfo||p.prices||p.skuInfo||{},["salePrice","price","minPrice","formattedPrice"]));
+  const imgRaw=pick(p,["itemMainPic","item_main_pic","product_main_image_url","imageUrl","image_url",
+    "mainImage","main_image","picUrl","pic_url","thumbnail","image","itemImage","productImage"]);
+  const imgList=pick(p,["images","imageUrls","image_urls","imageList"]);
+  const imageUrl=String(imgRaw||(Array.isArray(imgList)?imgList[0]:String(imgList||"").split(/[;,]/)[0])||"");
+  let rating=parseFloat(String(pick(p,["score","evaluate_rate","evaluationRate","evaluation_rate",
+    "rating","avg_evaluation_rating","starRating","star_rating"])??"").replace(/[^0-9.]/g,""));
+  if(!Number.isFinite(rating)||rating<=0) rating=4.5;
+  if(rating>5) rating=Math.min(5,rating/20); // evaluate_rate percent (95.5%) -> 5-star scale
+  const sold=Number(String(pick(p,["orders","soldCount","sales_count","tradeCount","volume"])??"").replace(/[^0-9]/g,""));
   return { id:`aliexpress-${id}`, name:title,
-    description:title, category:p.itemTopCategoryName||category,
-    ...price(moneyCents(p.targetSalePrice??p.salePrice??p.sale_price)), stock:99, sku:`ALI-${id}`,
-    imageUrl:p.itemMainPic||p.product_main_image_url||"", rating:parseFloat(p.score??p.evaluate_rate)||4.5,
+    description:title,
+    category:String(pick(p,["itemTopCategoryName","topCategoryName","categoryName","category_name",
+      "firstLevelCategoryName","category"])||category),
+    ...price(costCents), stock:99, sku:`ALI-${id}`,
+    imageUrl, rating:Math.round(rating*10)/10,
+    ...(sold>0?{soldCount:sold}:{}),
     source:"aliexpress", externalId:id, active:true };
+}
+// ds.text.search ki list har shape mein nikaalo: products array,
+// products.product array, data.products, items/item/list, single object…
+function extractProductList(root:any):any[]{
+  const asList=(v:any):any[]|null=>{
+    if(Array.isArray(v)) return v;
+    if(v&&typeof v==="object"){
+      for(const k of ["product","products","item","items","list","data","result"])
+        if(Array.isArray(v[k])) return v[k];
+      if(pick(v,["title","product_title","subject","itemId","item_id","product_id"])) return [v];
+    }
+    return null;
+  };
+  const paths=[root?.products,root?.data?.products,root?.result?.products,root?.items,root?.item,
+    root?.list,root?.data?.items,root?.data?.list,root?.result?.items,root?.resp_result?.result?.products,
+    root?.data,root?.result,root];
+  for(const cand of paths){ const l=asList(cand); if(l&&l.length) return l; }
+  // Aakhri rasta: kahin bhi product-jaisi objects ki array dhoondo (BFS, depth limited).
+  const seen=new Set<any>(); const queue:[any,number][]=[[root,0]];
+  while(queue.length){
+    const [v,d]=queue.shift()!;
+    if(!v||typeof v!=="object"||seen.has(v)||d>6) continue;
+    seen.add(v);
+    if(Array.isArray(v)){
+      if(v.length&&v.some(x=>x&&typeof x==="object"&&
+        pick(x,["title","product_title","subject","itemId","item_id","product_id","targetSalePrice","sale_price"])))
+        return v;
+      v.forEach(x=>queue.push([x,d+1]));
+    }else Object.values(v).forEach(x=>queue.push([x,d+1]));
+  }
+  return [];
 }
 function aliSign(params:Record<string,string>,secret:string){
   const base=Object.keys(params).sort().map(x=>x+params[x]).join("");
@@ -94,8 +157,12 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
     trending:"orders,desc",rating:"evaluation_rate,desc"};
+  // Homepage feed: "hot products" total sirf ~11 deta tha. Broad keywords
+  // page ke hisaab se rotate — har page bhara aur mukhtalif milega.
+  const FEED_KEYWORDS=["phone accessories","wireless earbuds","smart watch","shoes","home gadgets","beauty essentials"];
+  const keyword=(q||FEED_KEYWORDS[(Math.max(page,1)-1)%FEED_KEYWORDS.length]).slice(0,200);
   const r=await aliCall("aliexpress.ds.text.search",{
-    keyWord:(q||"hot products").slice(0,200),local:"en_US",countryCode:"PK",currency:"USD",
+    keyWord:keyword,local:"en_US",countryCode:"PK",currency:"USD",
     ...(aliSort[sort]?{sortBy:aliSort[sort]}:{sortBy:"orders,desc"}),
     pageIndex:String(page),pageSize:String(Math.min(Math.max(size,1),50))});
   const wrap=r?.data?.aliexpress_ds_text_search_response||r?.data;
@@ -107,16 +174,36 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
       error:err?`${err.code||"AliExpress error"}: ${err.msg||""}`.trim():(wrap?.resultMsg||wrap?.result_msg||"AliExpress authorization token chahiye")};
     return {products:[],total:null,status:lastStatus};
   }
-  const list=result.products?.product||result.products||[];
-  const products:Product[]=(Array.isArray(list)?list:[]).map((p:any)=>aliRow(p))
-    .filter(p=>p.priceCents>0 && !isHaramText(`${p.name} ${p.category}`));
-  const total=(result.totalCount??result.total_record_count)!=null?Number(result.totalCount??result.total_record_count):null;
+  const list=extractProductList(result);
+  const mapped=list.map((p:any)=>aliRow(p));
+  const seenIds=new Set<string>();
+  const products:Product[]=mapped.filter(p=>{
+    if(p.priceCents<=0||!p.externalId||seenIds.has(p.id)) return false;
+    if(isHaramText(`${p.name} ${p.category}`)) return false;
+    seenIds.add(p.id); return true;
+  });
+  const totalRaw=pick(result,["totalCount","total_record_count","total_count","total","recordCount","count"])
+    ??pick(wrap,["totalCount","total_record_count","total_count","total"]);
+  const total=totalRaw!=null&&Number.isFinite(Number(totalRaw))?Number(totalRaw):null;
   lastSyncedAt=new Date().toISOString();
+  // Debug: products 0 hon to sirf raw KEYS (values kabhi nahi, secret kabhi nahi).
+  let debug="";
+  if(!products.length){
+    const first=list[0]&&typeof list[0]==="object"?list[0]:null;
+    const droppedPrice=mapped.filter(p=>p.priceCents<=0).length;
+    const droppedNoId=mapped.filter(p=>!p.externalId).length;
+    debug=` raw=${list.length} droppedPrice=${droppedPrice} droppedNoId=${droppedNoId}`+
+      (first?` rawKeys=[${Object.keys(first).slice(0,40).join(",")}]`
+        :` resultKeys=[${result&&typeof result==="object"?Object.keys(result).slice(0,40).join(","):""}]`);
+  }
   lastStatus={supplier:"aliexpress",connected:true,products:products.length,priced:products.length,remoteTotal:total,
-    detail:`AliExpress live page ${page} — ${products.length} products, total ${total??"?"}`};
+    detail:`AliExpress live page ${page} "${keyword}" — ${products.length} products, total ${total??"?"}${debug}`};
   const data:RemotePage={products,total,status:lastStatus};
-  if(pageCache.size>=PAGE_CACHE_MAX) pageCache.delete(pageCache.keys().next().value as string);
-  pageCache.set(key,{at:Date.now(),data});
+  // Total hai lekin products 0 — khaali page cache na karo, agli request retry kare.
+  if(products.length||!total){
+    if(pageCache.size>=PAGE_CACHE_MAX) pageCache.delete(pageCache.keys().next().value as string);
+    pageCache.set(key,{at:Date.now(),data});
+  }
   return data;
 }
 

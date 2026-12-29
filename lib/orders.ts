@@ -7,7 +7,7 @@ import { readDB, writeDB, type Order } from "./db";
 type D1 = { prepare(sql: string): any };
 let d1Ready: Promise<D1 | null> | null = null;
 
-async function getD1(): Promise<D1 | null> {
+export async function getD1(): Promise<D1 | null> {
   if (!d1Ready) d1Ready = (async () => {
     try {
       const mod = await import("@opennextjs/cloudflare");
@@ -20,7 +20,7 @@ async function getD1(): Promise<D1 | null> {
         coupon TEXT, supplier_order_id TEXT, tracking_number TEXT,
         tracking_status TEXT, freight_cents INTEGER, created_at TEXT NOT NULL)`).run();
       // Migration-safe: purani table mein naye columns add (already hon to ignore).
-      for (const col of ["paid_at TEXT", "admin_note TEXT"]) {
+      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT"]) {
         try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
       }
       return db as D1;
@@ -38,6 +38,7 @@ const rowToOrder = (r: any): Order => ({
   trackingStatus: r.tracking_status || undefined,
   freightCents: r.freight_cents ?? undefined,
   paidAt: r.paid_at || undefined, adminNote: r.admin_note || undefined,
+  supplierPaidAt: r.supplier_paid_at || undefined,
   createdAt: r.created_at,
 });
 
@@ -87,6 +88,7 @@ const COLUMNS: Record<string, string> = {
   status: "status", supplierOrderId: "supplier_order_id",
   trackingNumber: "tracking_number", trackingStatus: "tracking_status",
   freightCents: "freight_cents", paidAt: "paid_at", adminNote: "admin_note",
+  supplierPaidAt: "supplier_paid_at",
 };
 export async function updateOrder(id: string, patch: Partial<Order>): Promise<boolean> {
   const entries = Object.entries(patch).filter(([k]) => COLUMNS[k]);

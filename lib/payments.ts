@@ -1,5 +1,6 @@
 import { getOrder, updateOrder } from "./orders";
 import { placeSupplierOrder } from "./ds";
+import { getSettings } from "./settings";
 
 // Shared payment confirmation: PayPal / 2Checkout / Stripe sab payment
 // confirm par yahi chalate hain — amount verify, order confirmed + paid_at,
@@ -26,6 +27,11 @@ export async function confirmPaidOrder(
     order.paidAt = paidAt;
     if (order.status === "pending") order.status = "confirmed";
   }
+  // Automation setting: auto-place off ho to order confirmed rehta hai,
+  // admin dashboard se manual place hoga.
+  const settings = await getSettings().catch(() => null);
+  if (settings && !settings.autoPlaceSupplierOrder)
+    return { ok: true, note: "auto-place off in automation settings" };
   const placed = await placeSupplierOrder(order);
   return {
     ok: true,

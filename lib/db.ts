@@ -5,10 +5,10 @@ const KEYS = path.join(process.cwd(), "data", "supplier-keys.json");
 // here — they come from supplier/catalog APIs on every sync (lib/catalog.ts).
 export type Product = { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; images?:string[]; rating:number; soldCount?:number; deliveryDays?:string; skuId?:string; skuAttr?:string; source:string; externalId?:string; active:boolean };
 export type OrderItem = {id:string;name:string;qty:number;priceCents:number;costCents?:number;source?:string;externalId?:string;skuId?:string;skuAttr?:string};
-export type Order = { id:string; items:OrderItem[]; totalCents:number; payment:"card"|"bank"|"cod"|"paypal"|"twocheckout"; status:string; name:string; phone:string; address:string; city:string; country?:string; coupon?:string; supplierOrderId?:string; trackingNumber?:string; trackingStatus?:string; freightCents?:number; paidAt?:string; adminNote?:string; createdAt:string };
+export type Order = { id:string; items:OrderItem[]; totalCents:number; payment:"card"|"bank"|"cod"|"paypal"|"twocheckout"; status:string; name:string; phone:string; address:string; city:string; country?:string; coupon?:string; supplierOrderId?:string; trackingNumber?:string; trackingStatus?:string; freightCents?:number; paidAt?:string; adminNote?:string; supplierPaidAt?:string; createdAt:string };
 // Storage mein sirf zaroori data: orders, coupons, reviews, subscribers,
 // chhoti sync history aur profit setting. No products, no categories.
-export type DBShape = { orders:Order[]; coupons:{code:string;percent:number;active:boolean}[]; reviews:{productId:string;name:string;stars:number;text:string;createdAt:string}[]; subscribers:string[]; syncLogs:{supplier:string;message:string;at:string}[]; profitPercent:number };
+export type DBShape = { orders:Order[]; coupons:{code:string;percent:number;active:boolean}[]; reviews:{productId:string;name:string;stars:number;text:string;createdAt:string}[]; subscribers:string[]; syncLogs:{supplier:string;message:string;at:string}[]; profitPercent:number; settings?:any; featured?:any[] };
 const empty: DBShape = { orders:[], coupons:[], reviews:[], subscribers:[], syncLogs:[], profitPercent:25 };
 function clean(raw:any): DBShape {
   // Purani db.json mein products/categories hon to yahan strip ho jate hain;
@@ -21,6 +21,8 @@ function clean(raw:any): DBShape {
     subscribers: Array.isArray(raw?.subscribers) ? raw.subscribers.slice(0,20000) : [],
     syncLogs: Array.isArray(raw?.syncLogs) ? raw.syncLogs.slice(0,50) : [],
     profitPercent: Number.isFinite(pct) ? Math.min(500, Math.max(0, pct)) : 25,
+    settings: raw?.settings && typeof raw.settings==="object" ? raw.settings : undefined,
+    featured: Array.isArray(raw?.featured) ? raw.featured.slice(0,50) : [],
   };
 }
 export function readDB(): DBShape { try { return clean(JSON.parse(fs.readFileSync(DB,"utf8"))); } catch { return { ...structuredClone(empty), coupons:[{code:"WELCOME10",percent:10,active:true}] }; } }

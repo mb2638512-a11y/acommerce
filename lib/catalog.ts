@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { readDB, readKeys, type Product } from "./db";
+import { readKeys, type Product } from "./db";
+import { getSettings, listFeatured } from "./settings";
 
 // Museshop — sirf AliExpress. Printful/Printify/CJ/DummyJSON hata diye gaye.
 // 111M+ catalog kabhi storage/RAM mein sync nahi hota: search/feed page par
@@ -39,8 +40,10 @@ async function getJSON(url:string, tries=2){
   return {ok:false,status:0,data:null};
 }
 
+let currentMarkup=25; // admin settings se refresh hota hai (default Boss ka 25%)
+async function refreshMarkup(){ try{ currentMarkup=(await getSettings()).markupPercent; }catch{} return currentMarkup; }
 function pricer(){
-  const markup=readDB().profitPercent; // Boss ka 25% — global source of truth
+  const markup=currentMarkup;
   return (costCents:number)=>{ const priceCents=costCents>0?Math.round(costCents*(1+markup/100)):0;
     return { costCents, priceCents, compareAtCents:priceCents>0?Math.round(priceCents*1.25):0 }; };
 }
@@ -145,6 +148,7 @@ export async function aliCall(method:string, extra:Record<string,string>){
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
+  await refreshMarkup();
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret){
     lastStatus={supplier:"aliexpress",connected:false,products:0,priced:0,
@@ -242,7 +246,7 @@ export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
   if(force) clearCatalogCache();
   const first=await searchAliExpress("",1,50);
   return { products:first.products, sources:[first.status], syncedAt:lastSyncedAt||new Date().toISOString(),
-    profitPercent:readDB().profitPercent, fromCache:false, remoteTotal:first.total };
+    profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
 
 export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;limit?:number;offset?:number}){
@@ -253,7 +257,25 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const page=Math.floor(offset/limit)+1;
   const keyword=[q,cat].filter(Boolean).join(" ").trim();
   const remote=await searchAliExpress(opts.categoryId?q:keyword,page,limit,sort,false,opts.categoryId||"");
-  let products=remote.products.filter(p=>!max||p.priceCents<=max*100);
+  const settings=await getSettings().catch(()=>null);
+  let products=remote.products.filter(p=>
+    (!max||p.priceCents<=max*100) &&
+    (!settings?.minRating||p.rating>=settings.minRating) &&
+    (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents));
+  // Homepage feed: admin pinned (featured) products sab se pehle.
+  if(!q&&!cat&&!opts.categoryId&&offset===0){
+    const featured=await listFeatured().catch(()=>[]);
+    if(featured.length){
+      const price=pricer();
+      const pinned:Product[]=featured.filter(f=>f.costCents>0&&!isHaramText(`${f.name} ${f.category}`))
+        .map(f=>({ id:f.id, name:f.name, description:f.name, category:f.category,
+          ...price(f.costCents), stock:99, sku:`ALI-${f.externalId}`, imageUrl:f.imageUrl,
+          rating:f.rating||4.5, soldCount:f.soldCount, source:"aliexpress",
+          externalId:f.externalId, active:true }));
+      const pinnedIds=new Set(pinned.map(p=>p.id));
+      products=[...pinned,...products.filter(p=>!pinnedIds.has(p.id))].slice(0,limit);
+    }
+  }
   if(sort==="price-asc"||sort==="deals")products=[...products].sort((a,b)=>a.priceCents-b.priceCents);
   if(sort==="price-desc")products=[...products].sort((a,b)=>b.priceCents-a.priceCents);
   if(sort==="rating"||sort==="trending")products=[...products].sort((a,b)=>b.rating-a.rating);
@@ -264,11 +286,12 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     nextOffset:offset+limit, hasMore:remote.total!=null?page*limit<remote.total:products.length>=limit,
     categories:topCats?.length?topCats:ALI_CATEGORIES, allCategories:cats?.total||0, categoriesTarget:5900,
     catalogTotal:total, sellable:total, unpriced:0,
-    profitPercent:readDB().profitPercent, syncedAt:lastSyncedAt, autoSync:AUTO_SYNC, fromCache:false,
+    profitPercent:currentMarkup, syncedAt:lastSyncedAt, autoSync:AUTO_SYNC, fromCache:false,
     sources:[remote.status] as SourceStatus[] };
 }
 
 export async function getLiveProduct(id:string){
+  await refreshMarkup();
   let product:Product|null=null;
   // Real-time: product/order price pehle fresh AliExpress API se verify;
   // API fail ho to sirf 60-second RAM cache fallback hai.

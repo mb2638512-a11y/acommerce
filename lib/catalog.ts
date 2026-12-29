@@ -7,32 +7,19 @@ import { countryInfo } from "./countries";
 import { fxRate } from "./fx";
 import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
 import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
+import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
 
-// Mulk/currency context: supplier ko countryCode + currency jata hai taake
-// offer/qeemat us mulk ke hisaab se aaye. Qeemat ka base hamesha USD cents
-// hai (checkout USD) — supplier local currency de to asal rate se USD mein
-// badal kar rakha jata hai, display phir local mein hota hai.
-export type LocaleCtx = { country: string; currency: string; rate: number | null };
+// Mulk/currency context: supplier ko countryCode mulk ka jata hai lekin
+// currency HAMESHA USD — qeemat ka base USD cents hai, display conversion
+// sirf asal FX rate se frontend par. (Pehle local currency mangne se
+// supplier PKR amount deta tha aur wo USD samajh kar dobara rate se
+// multiply ho jata tha: charger Rs 2,033,295 wala bug, 2026-12-30.)
+export type { LocaleCtx };
 export async function localeCtx(country?: string): Promise<LocaleCtx> {
   const info = countryInfo(country);
   const fx = info.currency === "USD" ? null : await fxRate(info.currency).catch(() => null);
-  // Rate na mile to supplier se USD hi mangao — ghalat rate par qeemat
-  // bigadne se behtar hai display USD rahe.
-  return { country: info.code, currency: fx ? info.currency : "USD", rate: fx?.rate ?? null };
-}
-// Supplier amount (local cents) -> USD cents. Row apni currency bataye to
-// wahi sach hai; na bataye to jo currency mangi thi wahi mani jati hai.
-function toUsdCents(localCents: number, rowCurrency: any, ctx?: LocaleCtx): number {
-  if (!localCents) return 0;
-  const cur = String(rowCurrency || ctx?.currency || "USD").toUpperCase();
-  if (cur === "USD" || !ctx?.rate) return localCents;
-  if (cur !== ctx.currency) return localCents; // ajnabi currency: andaza nahi
-  const usd = Math.round(localCents / ctx.rate);
-  // Sanity: supplier ne currency ignore karke USD amount bhej diya ho to
-  // converted qeemat ghair-maqool chhoti hogi (maslan $9.99 -> 4 cents).
-  // Aisi surat mein amount ko USD hi samjho.
-  if (ctx.rate > 20 && usd < 25 && localCents < 10000) return localCents;
-  return usd;
+  return { country: info.code, currency: "USD",
+    displayCurrency: info.currency, rate: fx?.rate ?? null };
 }
 const rowCurrencyOf = (p: any) => pick(p, ["targetSalePriceCurrency","target_sale_price_currency",
   "salePriceCurrency","sale_price_currency","currencyCode","currency_code","currency",
@@ -271,7 +258,7 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
-  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v3|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
@@ -306,7 +293,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v3|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
@@ -1060,6 +1047,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   // sirf wahi filter lagega jo us ne khud lagaya aur chip mein dikh raha hai.
   const explicitSearch=!!(q||cat||opts.categoryId);
   const baseFilter=(p:Product)=>
+    p.priceCents>0 && p.priceCents<=MAX_SELL_CENTS &&
     (!max||p.priceCents<=max*100) &&
     (!(opts.minPrice||0)||p.priceCents>=(opts.minPrice||0)*100) &&
     (!minRating||p.rating>=minRating) &&
@@ -1334,7 +1322,7 @@ export async function getLiveProduct(id:string,country="PK"){
       {product_id:pid,ship_to_country:ctx.country,target_currency:ctx.currency,target_language:"en"},1,8000);
     if(r&&!r.data?.error_response){
       const found=mapDsProductDetail(r.data,pid,ctx);
-      if(found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`))
+      if(found&&found.priceCents>0&&found.priceCents<=MAX_SELL_CENTS&&!isHaramText(`${found.name} ${found.category}`))
         product=found;
       else if(found&&!isHaramText(`${found.name} ${found.category}`))
         product=found; // price 0 ho to fallback se price merge hoga

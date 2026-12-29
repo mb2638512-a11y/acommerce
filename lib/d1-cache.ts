@@ -62,7 +62,9 @@ export function cacheKey(req: Request): string {
     .filter(([k, v]) => v !== "" && DEFAULTS[k] !== v)
     .sort(([a], [b]) => a.localeCompare(b));
   const qs = new URLSearchParams(params).toString();
-  return `${u.pathname}${qs ? `?${qs}` : ""}`;
+  // v3: currency bug (PKR amount USD samajh kar 276x) wali purani
+  // ghalat qeematein cache se saaf — nayi key, purana jawab kabhi nahi.
+  return `v3:${u.pathname}${qs ? `?${qs}` : ""}`;
 }
 
 // Cron warm: umar jo bhi ho, fresh la kar D1 mein save karo.

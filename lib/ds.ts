@@ -22,49 +22,128 @@ function deepFind(v: any, pred: (x: any) => boolean, out: any[] = []): any[] {
 const errOf = (r: any) => r?.data?.error_response
   ? `${r.data.error_response.code || "error"}: ${r.data.error_response.msg || ""}`.trim() : null;
 
-// aliexpress.ds.freight.query — TODO: exact request shape live token ke saath
-// verify karna hai (queryDeliveryReq JSON). Response defensive parse hai taake
-// field naam thode alag hon to bhi estimate mil jaye; fail ho to null (UI
-// UI koi andaza number nahi dikhata, sirf confirmed-after-order).
+// aliexpress.ds.freight.query — asal shape (docs + tested implementation
+// se verify, 2026-12-30): queryDeliveryReq JSON {quantity, shipToCountry,
+// productId, selectedSkuId, language:"en_US", locale:"en_US", currency}.
+// selectedSkuId lazmi hai — baghair SKU ke jawab khaali/error aata hai,
+// is liye SKU na mile to pehle ds.product.get se asal in-stock SKU lete
+// hain. Response: aliexpress_ds_freight_query_response.result
+// {success:"true"/"false", msg, delivery_options:{delivery_option_d_t_o:
+// [{company, code, min_delivery_days, max_delivery_days,
+//   shipping_fee_cent, shipping_fee_format, free_shipping:"true"/"false",
+//   tracking:"true"/"false"}]}}.
+// KHAS: shipping_fee_cent naam ke bawajood currency units mein hai
+// ("172.71" = US $172.71), cents mein nahi. free_shipping string hai.
+// msg DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT aaye to us product+mulk par
+// 60s cooldown — supplier ko hammer nahi, estimate label ke sath chalega,
+// free tag kabhi nahi lagega jab tak asal fee 0 verify na ho.
+export type FreightDebug = {
+  success?: boolean; msg?: string; optionCount: number; pricedCount: number;
+  skuSent: boolean; skuResolved?: boolean; rateLimited?: boolean;
+  source: "supplier" | "cooldown" | "no-keys" | "invalid";
+};
+const freightInflight = new Map<string, Promise<{ options: FreightOption[]; error?: string; debug: FreightDebug }>>();
+const freightCooldown = new Map<string, number>();
+const skuCache = new Map<string, { skuId: string; at: number }>();
+const truthy = (v: any) => v === true || String(v).toLowerCase() === "true";
+const asArr = (v: any) => Array.isArray(v) ? v : v && typeof v === "object" ? [v] : [];
+
+async function resolveSkuId(pid: string, country: string): Promise<string | undefined> {
+  const key = `${pid}|${country}`;
+  const hit = skuCache.get(key);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.skuId;
+  const r = await aliCall("aliexpress.ds.product.get", {
+    product_id: pid, ship_to_country: country,
+    target_currency: "USD", target_language: "en",
+  }, 1, 8000).catch(() => null);
+  if (!r || r.data?.error_response) return undefined;
+  const rows = deepFind(r.data, (x: any) => x.sku_id != null || x.skuId != null)
+    .filter((x: any) => /^\d+$/.test(String(x.sku_id ?? x.skuId)));
+  const inStock = rows.find((x: any) =>
+    Number(x.sku_available_stock ?? x.stock ?? 1) > 0) || rows[0];
+  const skuId = inStock ? String(inStock.sku_id ?? inStock.skuId) : undefined;
+  if (skuId) skuCache.set(key, { skuId, at: Date.now() });
+  return skuId;
+}
+
 export async function freightQuote(productId: string, quantity: number,
-  shipToCountry: string, skuId?: string): Promise<{ options: FreightOption[]; error?: string }> {
+  shipToCountry: string, skuId?: string):
+  Promise<{ options: FreightOption[]; error?: string; debug: FreightDebug }> {
   const pid = String(productId).replace(/[^0-9]/g, "");
-  if (!pid) return { options: [], error: "Invalid product" };
   const country = /^[A-Z]{2}$/.test(shipToCountry) ? shipToCountry : "PK";
-  const r = await aliCall("aliexpress.ds.freight.query", {
-    queryDeliveryReq: JSON.stringify({
-      productId: pid, quantity: Math.min(99, Math.max(1, quantity || 1)),
-      shipToCountry: country, language: "en_US", locale: "en_US", currency: "USD",
-      ...(skuId ? { selectedSkuId: skuId } : {}),
-    }),
-  });
-  if (!r) return { options: [], error: "Supplier keys not saved" };
-  const err = errOf(r); if (err) return { options: [], error: err };
-  const rows = deepFind(r.data, (x: any) =>
-    x.min_delivery_days != null || x.minDeliveryDays != null ||
-    x.max_delivery_days != null || x.maxDeliveryDays != null ||
-    x.delivery_days != null || x.deliveryDays != null ||
-    x.estimated_delivery_days != null || x.delivery_time != null ||
-    x.shipping_fee != null || x.freight_fee != null ||
-    x.free_shipping != null || x.is_free_shipping != null);
-  const days = (v: any) => { const m = String(v ?? "").match(/\d+/g);
-    return m?.length ? Number(m[m.length - 1]) : null; };
-  const options = rows.map((x: any) => ({
-    service: String(x.company || x.service_name || x.logistics_service_name || x.code || "Standard delivery"),
-    minDays: num(x.min_delivery_days ?? x.minDeliveryDays),
-    maxDays: num(x.max_delivery_days ?? x.maxDeliveryDays) ??
-      days(x.delivery_days ?? x.deliveryDays ?? x.estimated_delivery_days ?? x.delivery_time),
-    freightCents: (() => {
-      if (x.free_shipping === true || x.is_free_shipping === true ||
-          x.freeShipping === true) return 0;
-      const raw = x.shipping_fee ?? x.freight_fee ?? x.freight_amount ??
-        x.shipping_amount ?? x.logistics_fee ?? x.delivery_fee ??
-        x.shipping_fee_format ?? x.price;
-      if (typeof raw === "string" && /free/i.test(raw)) return 0;
-      const f = num(raw);
-      return f == null ? null : Math.round(f * 100); })(),
-  })).filter((o: FreightOption) => o.minDays != null || o.maxDays != null || o.freightCents != null);
-  return { options };
+  const qty = Math.min(99, Math.max(1, quantity || 1));
+  if (!pid) return { options: [], error: "Invalid product",
+    debug: { optionCount: 0, pricedCount: 0, skuSent: false, source: "invalid" } };
+  const key = `${pid}|${country}|${qty}|${skuId || ""}`;
+  const cool = freightCooldown.get(`${pid}|${country}`) || 0;
+  if (Date.now() < cool) return { options: [],
+    error: "DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT",
+    debug: { success: false, msg: "DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT",
+      optionCount: 0, pricedCount: 0, skuSent: !!skuId,
+      rateLimited: true, source: "cooldown" } };
+  const running = freightInflight.get(key);
+  if (running) return running;
+  const job = (async () => {
+    let sku = skuId && /^\d+$/.test(String(skuId)) ? String(skuId) : undefined;
+    let skuResolved = false;
+    if (!sku) { sku = await resolveSkuId(pid, country); skuResolved = !!sku; }
+    const numOrStr = (v: string) => Number.isSafeInteger(Number(v)) ? Number(v) : v;
+    const r = await aliCall("aliexpress.ds.freight.query", {
+      queryDeliveryReq: JSON.stringify({
+        quantity: qty, shipToCountry: country, productId: numOrStr(pid),
+        ...(sku ? { selectedSkuId: numOrStr(sku) } : {}),
+        language: "en_US", locale: "en_US", currency: "USD",
+      }),
+    }, 1, 8000);
+    const base: FreightDebug = { optionCount: 0, pricedCount: 0,
+      skuSent: !!sku, skuResolved, source: "supplier" };
+    if (!r) return { options: [], error: "Supplier keys not saved",
+      debug: { ...base, source: "no-keys" as const } };
+    const err = errOf(r);
+    if (err) return { options: [], error: err,
+      debug: { ...base, success: false, msg: err.slice(0, 200) } };
+    const result = r.data?.aliexpress_ds_freight_query_response?.result
+      || r.data?.result || r.data;
+    const success = result?.success == null ? undefined : truthy(result.success);
+    const msg = result?.msg ? String(result.msg).slice(0, 200) : undefined;
+    if (msg === "DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT")
+      freightCooldown.set(`${pid}|${country}`, Date.now() + 60_000);
+    if (success === false) return { options: [],
+      error: msg || "Supplier freight query failed",
+      debug: { ...base, success, msg,
+        rateLimited: msg === "DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT" } };
+    let rows = asArr(result?.delivery_options?.delivery_option_d_t_o
+      || result?.delivery_options || result?.delivery_option_d_t_o);
+    if (!rows.length) rows = deepFind(r.data, (x: any) =>
+      x.shipping_fee_cent != null || x.min_delivery_days != null ||
+      x.free_shipping != null);
+    const days = (v: any) => { const m = String(v ?? "").match(/\d+/g);
+      return m?.length ? Number(m[m.length - 1]) : null; };
+    const options = rows.map((x: any) => ({
+      service: String(x.company || x.service_name || x.logistics_service_name ||
+        x.code || "Standard delivery"),
+      minDays: num(x.min_delivery_days ?? x.minDeliveryDays),
+      maxDays: num(x.max_delivery_days ?? x.maxDeliveryDays) ??
+        days(x.delivery_days ?? x.deliveryDays ?? x.estimated_delivery_days ?? x.delivery_time),
+      freightCents: (() => {
+        if (truthy(x.free_shipping) || truthy(x.is_free_shipping) ||
+            truthy(x.freeShipping)) return 0;
+        // shipping_fee_cent asal mein currency units hai ("172.71" = $172.71)
+        const raw = x.shipping_fee_cent ?? x.shipping_fee ?? x.freight_fee ??
+          x.freight_amount ?? x.shipping_amount ?? x.logistics_fee ??
+          x.delivery_fee ?? x.shipping_fee_format ?? x.price;
+        if (typeof raw === "string" && /free/i.test(raw)) return 0;
+        const f = num(raw);
+        return f == null ? null : Math.round(f * 100); })(),
+    })).filter((o: FreightOption) =>
+      o.minDays != null || o.maxDays != null || o.freightCents != null);
+    return { options,
+      ...(options.length ? {} : { error: msg || "Supplier returned no delivery options" }),
+      debug: { ...base, success, msg, optionCount: rows.length,
+        pricedCount: options.filter(o => o.freightCents != null).length } };
+  })().finally(() => freightInflight.delete(key));
+  freightInflight.set(key, job);
+  return job;
 }
 
 // aliexpress.ds.order.create — admin manual click ya Stripe payment confirm

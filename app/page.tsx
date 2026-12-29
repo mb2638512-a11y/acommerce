@@ -92,9 +92,12 @@ export default function Home(){
   if(hit&&Date.now()-hit.at<60_000) return Promise.resolve(hit.data);
   const flying=inflightRef.current.get(url);
   if(flying) return flying;
-  const job=fetch(url).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
+  // 10s timeout: slow net par skeleton hamesha nahi phansta — fail par
+  // session-cached products rehte hain, warna saaf Retry dikhta hai.
+  const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),10_000);
+  const job=fetch(url,{signal:ac.signal}).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
    .then(d=>{ pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
-   .finally(()=>inflightRef.current.delete(url));
+   .finally(()=>{ clearTimeout(kill); inflightRef.current.delete(url); });
   inflightRef.current.set(url,job); return job;
  },[]);
  // Agla page scroll end se pehle hi peeche load: user rukay baghair aage barhta hai.

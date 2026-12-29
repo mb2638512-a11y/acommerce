@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { publicProduct, readDB } from "@/lib/db";
 import { searchLiveCatalog, getAliCategories } from "@/lib/catalog";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { edgeCachedJson } from "@/lib/edge-cache";
 
 // Homepage sections ek API se: flash sale (asal discount wale), banners
 // (asal categories + asal product image/discount), categories, vouchers.
@@ -42,11 +43,14 @@ function refreshHome(){
 export async function GET(req:Request){
   if(!rateLimit(`home:${clientIp(req)}`,120,60_000))
     return NextResponse.json({error:"Too many requests"},{status:429});
-  const headers={"Cache-Control":"public, max-age=30, s-maxage=120, stale-while-revalidate=600"};
-  if(homeCache){
-    if(Date.now()-homeCache.at>60_000) refreshHome(); // peeche, intezar nahi
-    return NextResponse.json(homeCache.data,{headers});
-  }
-  const data=await refreshHome();
-  return NextResponse.json(data||{flash:[],banners:[],categories:[],coupons:[]},{headers});
+  // Edge cache pehle; uske peeche in-memory cache fallback (local dev).
+  return edgeCachedJson(req,{},async()=>{
+    if(homeCache){
+      if(Date.now()-homeCache.at>60_000) refreshHome(); // peeche, intezar nahi
+      return {body:homeCache.data,cacheable:!!homeCache.data.flash?.length};
+    }
+    const data=await refreshHome();
+    const body=data||{flash:[],banners:[],categories:[],coupons:[]};
+    return {body,cacheable:!!body.flash?.length};
+  });
 }

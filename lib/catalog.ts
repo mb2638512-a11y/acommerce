@@ -16,7 +16,12 @@ export const ALI_CATEGORIES = ["Electronics","Phones & Accessories","Fashion","H
 
 const pageCache = new Map<string,{at:number;data:RemotePage}>();
 export const AUTO_SYNC = { productPageSeconds: 60, categoriesSeconds: 15*60, frontendSeconds: 60 } as const;
-const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 60;
+const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
+// Stale-while-revalidate: fresh 60s, phir 10 min tak purana cache foran
+// do aur background mein refresh karo; supplier error/429 par bhi purana
+// cache hi chalega taake store kabhi khaali na dikhe.
+const PAGE_STALE_MS = 10*60*1000;
+const inflight = new Map<string,Promise<RemotePage>>();
 const CATEGORY_TTL = AUTO_SYNC.categoriesSeconds*1000;
 let lastStatus: SourceStatus = {supplier:"aliexpress",connected:false,products:0,priced:0,error:"AliExpress keys not saved yet"};
 let lastSyncedAt: string|null = null;
@@ -148,6 +153,34 @@ export async function aliCall(method:string, extra:Record<string,string>){
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
+  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}`;
+  const hit=pageCache.get(key);
+  const age=hit?Date.now()-hit.at:Infinity;
+  if(hit && age<PAGE_TTL) return hit.data;
+  if(hit && age<PAGE_STALE_MS){
+    // Purana do, peeche refresh (dedupe ke sath) — user ko intezar nahi.
+    if(!inflight.has(key)){
+      const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId)
+        .catch(()=>hit.data).finally(()=>inflight.delete(key));
+      inflight.set(key,job);
+    }
+    return hit.data;
+  }
+  // Cache nahi ya bohat purana: dedupe karke fresh lao; fail ho to purana.
+  if(!inflight.has(key)){
+    const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId)
+      .then(data=>{
+        if(!data.products.length && hit && hit.data.products.length) return hit.data;
+        return data;
+      })
+      .catch(()=>hit?hit.data:{products:[],total:null,status:lastStatus})
+      .finally(()=>inflight.delete(key));
+    inflight.set(key,job);
+  }
+  return inflight.get(key)!;
+}
+
+async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
   await refreshMarkup();
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret){
@@ -156,8 +189,6 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
     return {products:[],total:null,status:lastStatus};
   }
   const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}`;
-  const hit=pageCache.get(key);
-  if(hit && Date.now()-hit.at<PAGE_TTL) return hit.data;
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
     trending:"orders,desc",rating:"evaluation_rate,desc"};
@@ -174,6 +205,8 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
   const err=r?.data?.error_response;
   if((err||!result)&&feed) return searchAliExpress(q,page,size,sort,true,categoryId);
   if(err||!result){
+    const stale=pageCache.get(key);
+    if(stale && stale.data.products.length) return stale.data; // 429/error par purana
     lastStatus={supplier:"aliexpress",connected:false,products:0,priced:0,
       error:err?`${err.code||"AliExpress error"}: ${err.msg||""}`.trim():(wrap?.resultMsg||wrap?.result_msg||"AliExpress authorization token chahiye")};
     return {products:[],total:null,status:lastStatus};
@@ -216,6 +249,7 @@ let catCache:{at:number;data:AliCategory[]}|null=null;
 export async function getAliCategories():Promise<{categories:AliCategory[];total:number;connected:boolean;error?:string}>{
   if(catCache && Date.now()-catCache.at<CATEGORY_TTL)
     return {categories:catCache.data,total:catCache.data.length,connected:true};
+  const staleCats=catCache; // error par purani categories chalengi
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret)
     return {categories:[],total:0,connected:false,error:"AliExpress keys not saved — 5,900 categories keys ke baad live aayengi"};
@@ -234,6 +268,7 @@ export async function getAliCategories():Promise<{categories:AliCategory[];total
   walk(root);
   const categories=[...found.values()].filter(c=>!isHaramText(c.name));
   if(!categories.length){
+    if(staleCats) return {categories:staleCats.data,total:staleCats.data.length,connected:true};
     const err=r?.data?.error_response;
     return {categories:[],total:0,connected:false,
       error:err?`${err.code}: ${err.msg}`:"AliExpress categories nahi mili — approval check karein"};
@@ -249,7 +284,7 @@ export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
     profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
 
-export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;limit?:number;offset?:number}){
+export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minRating?:number;limit?:number;offset?:number}){
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
   const sort=opts.sort||"featured"; const max=opts.maxPrice||0;
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
@@ -258,8 +293,10 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const keyword=[q,cat].filter(Boolean).join(" ").trim();
   const remote=await searchAliExpress(opts.categoryId?q:keyword,page,limit,sort,false,opts.categoryId||"");
   const settings=await getSettings().catch(()=>null);
+  const minRating=Math.min(5,Math.max(0,opts.minRating||0));
   let products=remote.products.filter(p=>
     (!max||p.priceCents<=max*100) &&
+    (!minRating||p.rating>=minRating) &&
     (!settings?.minRating||p.rating>=settings.minRating) &&
     (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents));
   // Homepage feed: admin pinned (featured) products sab se pehle.
@@ -318,7 +355,14 @@ export async function getLiveProduct(id:string){
         soldCount:Number(base.sales_count)||undefined,
         deliveryDays:res?.logistics_info_dto?.delivery_time?String(res.logistics_info_dto.delivery_time):undefined,
         skuId:best?.sku_id?String(best.sku_id):undefined,
-        skuAttr:best?.sku_attr?String(best.sku_attr):undefined}:null;
+        skuAttr:best?.sku_attr?String(best.sku_attr):undefined,
+        variants:skus.slice(0,24).map((x:any)=>({
+          skuId:x.sku_id?String(x.sku_id):undefined,
+          skuAttr:String(x.sku_attr||"").slice(0,200),
+          label:String(x.sku_attr||"").replace(/\d+:\d+#?/g,"").replace(/[;|]/g," · ").trim().slice(0,80)||"Standard",
+          priceCents:pricer()(x._cents).priceCents,
+          costCents:x._cents, stock:x._stock,
+        }))}:null;
       const okFound=found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`)?found:null;
       if(okFound) product=okFound;
     }

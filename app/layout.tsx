@@ -1,5 +1,14 @@
 import "./globals.css"; import Link from "next/link"; import { StoreProvider } from "@/components/store"; import { Header } from "@/components/header";
-export const metadata={title:"Museshop",description:"Museshop: quality products, honest prices, secure card payment.",keywords:["Museshop","online shopping","dropshipping","card payment"]};
+const SITE=process.env.NEXT_PUBLIC_SITE_URL||"https://museshop.omnitrade-agi.workers.dev";
+export const metadata={metadataBase:new URL(SITE),
+ title:{default:"Museshop — Quality products, honest prices",template:"%s — Museshop"},
+ description:"Shop quality products at honest prices with free worldwide delivery, secure prepaid payment and order tracking on every parcel.",
+ keywords:["Museshop","online shopping","free delivery","order tracking"],
+ openGraph:{type:"website",siteName:"Museshop",url:SITE,
+  title:"Museshop — Quality products, honest prices",
+  description:"Free worldwide delivery, secure prepaid payment and order tracking on every parcel."},
+ twitter:{card:"summary",title:"Museshop",description:"Quality products, honest prices, free worldwide delivery."},
+ robots:{index:true,follow:true}};
 export default function RootLayout({children}:{children:React.ReactNode}){
  return <html lang="en"><body><StoreProvider><Header/><main className="mx-auto max-w-7xl px-3 sm:px-6 pb-24">{children}</main>
  <footer className="border-t bg-white"><div className="mx-auto max-w-7xl px-6 py-10 grid gap-6 sm:grid-cols-4 text-sm text-zinc-600">

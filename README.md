@@ -36,3 +36,14 @@ ke liye D1/KV lagana baaki hai. Products/API catalog is se mutasir nahi.
 
 ## Run
 npm install && npm run build
+
+## Automation cron
+
+`POST /api/cron/automation` runs tracking sync for active orders, expires
+unpaid pending orders after 48 hours, and reports supplier-unpaid orders.
+Set a long random `CRON_SECRET` in Cloudflare Workers secrets, then call it
+every 30-60 minutes from any scheduler with header `x-cron-secret: <secret>`.
+Without `CRON_SECRET` the endpoint stays locked (503). The OpenNext worker
+does not expose a Cloudflare scheduled handler, so an external scheduler
+(or a tiny separate cron worker) is the trigger; the endpoint itself is the
+automation engine. Supplier payment and refunds are never automatic.

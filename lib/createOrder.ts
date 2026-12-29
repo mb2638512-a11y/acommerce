@@ -13,16 +13,26 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
   const country = /^[A-Z]{2}$/.test(String(b?.country || "").toUpperCase())
     ? String(b.country).toUpperCase() : "PK";
   const rawItems = Array.isArray(b?.items) ? b.items.slice(0, 50) : [];
-  if (!rawItems.length || !name || !phone || !address)
-    return { error: "Missing order details", status: 400 };
+  if (!rawItems.length) return { error: "Your cart is empty", status: 400 };
+  if (name.length < 2) return { error: "Please enter your full name", status: 400 };
+  if (!/^[+()\d][\d\s()+-]{6,19}$/.test(phone))
+    return { error: "Please enter a valid phone number", status: 400 };
+  if (address.length < 8)
+    return { error: "Please enter your complete delivery address", status: 400 };
+  if (city.length < 2) return { error: "Please enter your city", status: 400 };
   const items = [];
   for (const i of rawItems) {
     const { product: p } = await getLiveProduct(String(i?.id || "").slice(0, 120));
     if (!p) continue;
     const qty = Math.min(99, Math.max(1, Number(i?.qty) | 0 || 1));
-    items.push({ id: p.id, name: p.name, qty, priceCents: p.priceCents,
-      costCents: p.costCents, source: p.source, externalId: p.externalId,
-      skuId: p.skuId, skuAttr: p.skuAttr });
+    const variant = i?.skuId && p.variants
+      ? p.variants.find(v => v.skuId === String(i.skuId).slice(0, 60)) : undefined;
+    items.push({ id: p.id, name: variant?.label && variant.label !== "Standard"
+        ? `${p.name} (${variant.label})` : p.name, qty,
+      priceCents: variant?.priceCents || p.priceCents,
+      costCents: variant?.costCents || p.costCents, source: p.source,
+      externalId: p.externalId,
+      skuId: variant?.skuId || p.skuId, skuAttr: variant?.skuAttr || p.skuAttr });
   }
   if (!items.length) return { error: "No valid products", status: 400 };
   const db = readDB();
@@ -36,6 +46,7 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
     items, totalCents: total, payment, status: "pending",
     name, phone, address, city, country,
     coupon: coupon?.code, createdAt: new Date().toISOString(),
+    adminNote: "NEW ORDER — needs review",
   };
   await saveOrder(order);
   return { order };
@@ -47,6 +58,7 @@ export function publicOrder(order: Order) {
     id: order.id, totalCents: order.totalCents, payment: order.payment,
     status: order.status, country: order.country || "PK",
     coupon: order.coupon, createdAt: order.createdAt,
+    trackPath: `/track?order=${order.id}`,
     items: order.items.map(i => ({ name: i.name, qty: i.qty, priceCents: i.priceCents })),
   };
 }

@@ -6,6 +6,7 @@ import { listOrders, getOrder, updateOrder } from "@/lib/orders";
 import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
 import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct } from "@/lib/settings";
 import { searchAliExpress, getAliCategories } from "@/lib/catalog";
+import { rateLimit, clientIp } from "@/lib/ratelimit";
 
 
 // CORS: sirf alag admin site + localhost. Password header x-admin-password.
@@ -33,6 +34,8 @@ async function withCors(req:Request,fn:()=>Promise<NextResponse>){
 
 // Admin: products APIs se live (RAM cache), storage mein sirf orders/settings/keys.
 async function getAdmin(req:Request){
+ if(!rateLimit(`admin:${clientIp(req)}`,120,60_000))
+   return NextResponse.json({error:"Too many requests"},{status:429});
  // Admin locked hai ya nahi — password value kabhi nahi, sirf boolean.
  if(new URL(req.url).searchParams.get("check")==="1")
    return NextResponse.json({adminConfigured:Boolean(process.env.ADMIN_PASSWORD&&process.env.ADMIN_PASSWORD.length>=8)});
@@ -84,7 +87,15 @@ async function getAdmin(req:Request){
   }});
 }
 async function postAdmin(req:Request){
- if(!isAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
+ // Password guessing slow karo: galat koshishon par sakht limit.
+ if(!isAdmin(req)){
+   if(!rateLimit(`admin-fail:${clientIp(req)}`,10,5*60_000))
+     return NextResponse.json({error:"Too many attempts. Try again later."},{status:429});
+   return NextResponse.json({error:"Unauthorized"},{status:401});
+ }
+ if(!rateLimit(`admin:${clientIp(req)}`,120,60_000))
+   return NextResponse.json({error:"Too many requests"},{status:429});
+ if(false) return NextResponse.json({error:"Unauthorized"},{status:401});
  let b:any; try{ b=await req.json(); }catch{ return NextResponse.json({error:"Invalid request"},{status:400}); }
  const db=readDB();
  if(b.action==="saveKey"){

@@ -62,9 +62,10 @@ export function cacheKey(req: Request): string {
     .filter(([k, v]) => v !== "" && DEFAULTS[k] !== v)
     .sort(([a], [b]) => a.localeCompare(b));
   const qs = new URLSearchParams(params).toString();
-  // v3: currency bug (PKR amount USD samajh kar 276x) wali purani
-  // ghalat qeematein cache se saaf — nayi key, purana jawab kabhi nahi.
-  return `v3:${u.pathname}${qs ? `?${qs}` : ""}`;
+  // v4: currency guard se gir kar 1-2 products walay khaali page cache
+  // se saaf (v3 mein PKR row ajnabi samajh kar gir jati thi) — nayi
+  // key, purana khaali jawab kabhi nahi.
+  return `v4:${u.pathname}${qs ? `?${qs}` : ""}`;
 }
 
 // Cron warm: umar jo bhi ho, fresh la kar D1 mein save karo.

@@ -35,6 +35,14 @@ async function refresh(): Promise<void> {
   return inflight;
 }
 
+// Saari currencies ke rates ek sath: supplier row kisi bhi currency
+// mein aaye (maslan PKR), usay USD mein badalne ke liye ye chahiye —
+// visitor ke mulk ki currency se iska koi lena dena nahi.
+export async function fxRates(): Promise<Record<string, number> | null> {
+  if (!cache || Date.now() - cache.at > FRESH_MS) await refresh();
+  return cache?.rates ?? null;
+}
+
 export async function fxRate(currency: string): Promise<FxRate | null> {
   const cur = String(currency || "USD").toUpperCase();
   if (cur === "USD")

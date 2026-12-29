@@ -4,7 +4,7 @@ import { cleanProductDescription } from "./description";
 import { getSettings, listFeatured } from "./settings";
 import { getD1Raw } from "./orders";
 import { countryInfo } from "./countries";
-import { fxRate } from "./fx";
+import { fxRate, fxRates } from "./fx";
 import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
 import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
 import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
@@ -17,9 +17,13 @@ import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
 export type { LocaleCtx };
 export async function localeCtx(country?: string): Promise<LocaleCtx> {
   const info = countryInfo(country);
-  const fx = info.currency === "USD" ? null : await fxRate(info.currency).catch(() => null);
+  const [fx, rates] = await Promise.all([
+    info.currency === "USD" ? null : fxRate(info.currency).catch(() => null),
+    fxRates().catch(() => null),
+  ]);
   return { country: info.code, currency: "USD",
-    displayCurrency: info.currency, rate: fx?.rate ?? null };
+    displayCurrency: info.currency,
+    rate: fx?.rate ?? rates?.[info.currency] ?? null, rates };
 }
 const rowCurrencyOf = (p: any) => pick(p, ["targetSalePriceCurrency","target_sale_price_currency",
   "salePriceCurrency","sale_price_currency","currencyCode","currency_code","currency",
@@ -258,7 +262,7 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
-  const key=`ali|v3|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v4|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
@@ -293,7 +297,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|v3|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v4|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
@@ -1059,23 +1063,36 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   // supplier pages scan karo (max 3 extra) warna khaali page aayega.
   let scannedPages=1;
   let pool=remote.products;
-  const anyFilter=!!(max||opts.minPrice||minRating||minDisc>1||maxDisc>0);
-  // Filters page ke andar lagte hain: sirf pehle 20 mein se chhantne se
-  // results bohat kam reh jate thay. Matches kam hon to aglay supplier
-  // pages scan karo (max 4 extra) taake page bhar kar mile.
+  // Page HAR jagah pura bharna hai (feed/search/deals/category sab):
+  // guard/filter se matches kam reh jayen to aglay supplier pages scan
+  // karo — pehle ye sirf filter par hota tha, plain feed/search mein
+  // 20 ki jagah 1-2 products aa kar feed khatam ho jata tha
+  // (2026-12-30 live bug). Waves parallel hain taake intezar kam ho;
+  // supplier page khaali aaye ya total khatam ho to ruk jao.
   const scanMore=async()=>{
-    for(let extra=1;extra<=4;extra++){
-      const more=await fetchAt(effPage+extra)
-        .catch(()=>null);
-      if(!more||!more.products.length) break;
-      scannedPages++;
-      const seen=new Set(pool.map(p=>p.id));
-      pool=[...pool,...more.products.filter(p=>!seen.has(p.id))];
+    const MAX_EXTRA=8;
+    for(let wave=0;wave<MAX_EXTRA;wave+=4){
       if(pool.filter(p=>baseFilter(p)&&inRange(p)).length>=limit) break;
-      if(Math.floor((effPage+extra-1)/SEGMENT_PAGES)>MAX_SEGMENT) break;
+      const pages=[1,2,3,4].map(i=>effPage+scannedPages-1+i)
+        .filter(pg=>Math.floor((pg-1)/SEGMENT_PAGES)<=MAX_SEGMENT);
+      if(!pages.length) break;
+      const results=await Promise.all(pages.map(pg=>fetchAt(pg).catch(()=>null)));
+      let anyProducts=false;
+      for(const more of results){
+        scannedPages++;
+        if(!more||!more.products.length) continue;
+        anyProducts=true;
+        const seen=new Set(pool.map(p=>p.id));
+        pool=[...pool,...more.products.filter(p=>!seen.has(p.id))];
+      }
+      if(!anyProducts) break;
+      // Supplier total khatam: aur scan ka faida nahi.
+      if(remote.total!=null&&(effPage+scannedPages-1)*limit>=remote.total
+        &&remote.total<=SEGMENT_PAGES*limit) break;
     }
   };
-  if(anyFilter&&pool.filter(p=>baseFilter(p)&&inRange(p)).length<limit)
+  if(pool.filter(p=>baseFilter(p)&&inRange(p)).length<limit
+    &&(remote.products.length>0||(remote.total??0)>0))
     await scanMore();
   // Results bohat kam / khaali: keyword halka karke dobara koshish
   // (spelling pehle hi theek ho chuki, ab words kam / category hatao).
@@ -1093,7 +1110,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
       if(altMatches>matchCount()||((alt.total??0)>(remote.total??0)&&matchCount()===0)){
         remote=alt; pool=alt.products; scannedPages=1; keyword=variant;
         searchedFor=variant;
-        if(anyFilter&&matchCount()<limit) await scanMore();
+        if(matchCount()<limit) await scanMore();
         break;
       }
     }
@@ -1138,9 +1155,13 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     nextOffset:consumed, discountBands,
     // Load tab tak chale jab tak asal products/segments baaki hain —
     // supplier total (38k) par rukna nahi, catalog explore hota rahe.
-    hasMore:products.length>0&&segNow<=MAX_SEGMENT&&(
+    // Khaali/kam page par hasMore band NAHI hota: pehle products.length
+    // ki shart se ek khaali page poora feed khatam kar deta tha
+    // ("You have seen everything" total 24k ke bawajood). Khatam sirf
+    // tab jab supplier total asal mein poora ho jaye.
+    hasMore:segNow<=MAX_SEGMENT&&(
       !explicitSearch?segNow<MAX_SEGMENT
-      :remote.total==null?true
+      :remote.total==null?pool.length>0||consumed<=limit
       :consumed<remote.total||
         // Supplier cap (240 pages) se bara total ho to segments se
         // baaki catalog bhi load ho, total jitna scroll chale.
@@ -1415,9 +1436,9 @@ export async function getLiveProduct(id:string,country="PK"){
   let related:Product[]=[]; let moreToLove:Product[]=[];
   if(product){
     const [rel,cat]=await Promise.all([
-      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,20,"",false,"",ctx.country).catch(()=>null),
+      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,50,"",false,"",ctx.country).catch(()=>null),
       product.category&&product.category!=="Museshop"
-        ?searchAliExpress(product.category,1,20,"trending",false,"",ctx.country).catch(()=>null)
+        ?searchAliExpress(product.category,1,50,"trending",false,"",ctx.country).catch(()=>null)
         :Promise.resolve(null),
     ]);
     related=(rel?.products||[]).filter(p=>p.id!==product!.id).slice(0,12);

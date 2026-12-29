@@ -89,12 +89,12 @@ function DealsInner(){
      .filter((c:string)=>c&&c!=="Museshop")])].sort());
    offsetRef.current=d.nextOffset??((append?offsetRef.current:0)+PAGE);
    hasMoreRef.current=!!d.hasMore;
-   if(append&&fresh.length===0&&d.hasMore&&emptyStreakRef.current<8){
+   if(append&&fresh.length<PAGE/2&&d.hasMore&&emptyStreakRef.current<8){
     emptyStreakRef.current++;
     busyRef.current=false; setLoadingMore(false);
     return load(true);
    }
-   if(fresh.length) emptyStreakRef.current=0;
+   if(fresh.length>=PAGE/2) emptyStreakRef.current=0;
   }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[band,sort,cat,q,PAGE]); // eslint-disable-line

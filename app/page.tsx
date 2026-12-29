@@ -139,13 +139,14 @@ function HomeInner(){
    const fresh=(d.products||[]).filter((x:any)=>!before.has(x.id));
    const r=applyPage(d,true);
    prefetchNext(key,r.nextOffset,r.hasMore);
-   // Duplicate page par scroll na ruke: agla page khud (max 8 lagataar).
-   if(!fresh.length&&r.hasMore&&(loadMore as any)._streak<8){
+   // Duplicate/kam page par scroll na ruke: agla page khud (max 8
+   // lagataar). "Seen everything" sirf asal khatam (hasMore false) par.
+   if(fresh.length<PAGE_SIZE/2&&r.hasMore&&(loadMore as any)._streak<8){
     (loadMore as any)._streak=((loadMore as any)._streak||0)+1;
     loadingMoreRef.current=false;
     return loadMore();
    }
-   if(fresh.length) (loadMore as any)._streak=0;
+   if(fresh.length>=PAGE_SIZE/2) (loadMore as any)._streak=0;
   }catch{ if(queryKeyRef.current===key) setLoadMoreErr(true); }
   finally{ loadingMoreRef.current=false; setLoadingMore(false); }
  },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults,products]);

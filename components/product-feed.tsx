@@ -37,14 +37,14 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    setProducts(prev=>append?uniqProducts([...prev,...fresh]):fresh);
    offsetRef.current=d.nextOffset??((append?offsetRef.current:0)+PAGE);
    hasMoreRef.current=!!d.hasMore; setHasMore(!!d.hasMore);
-   // Page duplicate/khaali nikla lekin aage aur hai: wahin rukna nahi,
-   // agla page khud lao (lagataar 8 khaali par hi ruko).
-   if(append&&fresh.length===0&&d.hasMore&&emptyStreakRef.current<8){
+   // Page duplicate/khaali/kam nikla lekin aage aur hai: wahin rukna
+   // nahi, agla page khud lao (lagataar 8 kam page par hi ruko).
+   if(append&&fresh.length<PAGE/2&&d.hasMore&&emptyStreakRef.current<8){
     emptyStreakRef.current++;
     busyRef.current=false; setLoadingMore(false);
     return load(true);
    }
-   if(fresh.length) emptyStreakRef.current=0;
+   if(fresh.length>=PAGE/2) emptyStreakRef.current=0;
   }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },deps); // eslint-disable-line

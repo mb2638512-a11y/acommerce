@@ -13,6 +13,10 @@ export default function RootLayout({children}:{children:React.ReactNode}){
  return <html lang="en"><head>
  <link rel="preconnect" href="https://ae-pic-a1.aliexpress-media.com" crossOrigin="anonymous"/>
  <link rel="dns-prefetch" href="https://ae-pic-a1.aliexpress-media.com"/>
+ <style dangerouslySetInnerHTML={{__html:
+ "html{-webkit-text-size-adjust:100%}body{margin:0;background:#faf9fc;color:#171321;font-family:ui-sans-system,system-ui,sans-serif}img{max-width:100%;height:auto;display:block}a{color:inherit;text-decoration:none}main{max-width:80rem;margin:0 auto;padding:0 .75rem 6rem}header{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.95)}@media(min-width:640px){main{padding-left:1.5rem;padding-right:1.5rem}}"}}/>
+ <script dangerouslySetInnerHTML={{__html:
+  "setTimeout(function(){try{var v=getComputedStyle(document.documentElement).getPropertyValue('--ms-css');if(!v.trim()&&!sessionStorage.getItem('ms-css-retry')){sessionStorage.setItem('ms-css-retry','1');location.reload();}}catch(e){}},4000);"}}/>
  </head><body><StoreProvider><Header/><main className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-10">{children}</main>
  <footer className="border-t bg-white"><div className="mx-auto max-w-7xl px-6 py-10 grid gap-6 sm:grid-cols-4 text-sm text-zinc-600">
  <div><p className="text-lg font-extrabold grad-text">Museshop</p><p>Quality products, honest prices, delivered to your door.</p></div>

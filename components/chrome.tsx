@@ -40,8 +40,23 @@ export function Chrome(){
    const onOn=()=>setOffline(false), onOff=()=>setOffline(true);
    window.addEventListener("online",onOn); window.addEventListener("offline",onOff);
    setOffline(!navigator.onLine);
-   if("serviceWorker" in navigator)
-     navigator.serviceWorker.register("/sw.js").catch(()=>{});
+   if("serviceWorker" in navigator){
+     // Deploy ke baad purana SW/HTML na phanse: update check har load par,
+     // naya SW control le to ek dafa reload taake HTML+CSS ek hi version ke hon.
+     let reloading=false;
+     navigator.serviceWorker.addEventListener("controllerchange",()=>{
+       if(reloading) return; reloading=true;
+       try{ if(sessionStorage.getItem("ms-sw-reloaded")) return;
+         sessionStorage.setItem("ms-sw-reloaded","1"); }catch{}
+       window.location.reload(); });
+     navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"})
+       .then(reg=>{ reg.update().catch(()=>{});
+         reg.addEventListener("updatefound",()=>{
+           const nw=reg.installing;
+           nw?.addEventListener("statechange",()=>{
+             if(nw.state==="installed"&&navigator.serviceWorker.controller)
+               nw.postMessage("SKIP_WAITING"); }); }); })
+       .catch(()=>{}); }
    return ()=>{ window.removeEventListener("scroll",onScroll);
      window.removeEventListener("beforeinstallprompt",onInstall);
      window.removeEventListener("online",onOn);
@@ -53,14 +68,19 @@ export function Chrome(){
   {offline&&<div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-zinc-900 text-white text-xs font-bold rounded-full px-4 py-2 inline-flex items-center gap-2 shadow-2xl">
    <WifiOff size={14}/>You are offline. Saved pages still work.</div>}
   {installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&
-   <div className="fixed bottom-[5.5rem] md:bottom-6 right-3 z-[60] flex items-center gap-1">
-    <button onClick={async()=>{ installEvt.prompt();
-      await installEvt.userChoice.catch(()=>{}); setInstallEvt(null); }}
-     className="grad text-white text-xs font-black rounded-full px-3.5 h-10 inline-flex items-center gap-1.5 shadow-2xl">
-     <Download size={15}/>Install app</button>
-    <button aria-label="Dismiss install" onClick={()=>{ setInstallHidden(true);
-      try{localStorage.setItem("ms-install-dismissed",String(Date.now()));}catch{} }}
-     className="bg-zinc-900 text-white rounded-full p-2 shadow-2xl"><X size={14}/></button>
+   <div className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-8">
+    <div className="flex items-center gap-3 rounded-2xl border border-violet-100 bg-white p-3">
+     <span className="grad text-white rounded-xl p-2 shrink-0"><Download size={16}/></span>
+     <span className="flex-1 min-w-0">
+      <span className="block text-sm font-black">Install the Museshop app</span>
+      <span className="block text-xs text-zinc-500">Faster opening and easy order tracking.</span></span>
+     <button onClick={async()=>{ installEvt.prompt();
+       await installEvt.userChoice.catch(()=>{}); setInstallEvt(null); }}
+      className="grad text-white text-xs font-black rounded-full px-4 h-9 shrink-0">Install</button>
+     <button aria-label="Dismiss install" onClick={()=>{ setInstallHidden(true);
+       try{localStorage.setItem("ms-install-dismissed",String(Date.now()));}catch{} }}
+      className="p-1.5 text-zinc-400 shrink-0"><X size={16}/></button>
+    </div>
    </div>}
   {showTop&&<button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}
    aria-label="Back to top"

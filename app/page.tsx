@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"; import { useStore } from "@/com
 
 // Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
 // baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
+const uniq=(list:any[])=>{ const seen=new Set(); return (list||[]).filter((x:any)=>x&&x.id&&!seen.has(x.id)&&seen.add(x.id)); };
 const disc=(p:any)=>p.compareAtCents>p.priceCents?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
 const catIcon=(n:string)=>{ const s=n.toLowerCase();
  if(/phone|electronic|computer|gadget/.test(s))return Smartphone;
@@ -23,19 +24,19 @@ function Card({p,i}:{p:any;i:number}){
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const dropped=savedPrice&&p.priceCents<savedPrice;
  const inCompare=compare.some((c:any)=>c.id===p.id);
- return <article className="fade-up bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
+ return <article className="fade-up bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden h-full flex flex-col">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
    <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"} decoding="async" className="w-full aspect-square object-cover"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
    <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
    {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
-  <div className="p-3">
-   <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2">{p.name}</Link>
+  <div className="p-3 flex flex-col flex-1">
+   <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
    <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold"><Star size={12} fill="currentColor"/>{p.rating}
     <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></p>
    <div className="mt-1 flex items-baseline gap-1.5 flex-wrap"><span className="text-base font-black text-rose-600">{money(p.priceCents)}</span>
     {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
-   <div className="mt-2 flex gap-1.5">
+   <div className="mt-auto pt-2 flex gap-1.5">
     <Button size="sm" className="flex-1 h-9 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
     <button aria-label="Wishlist" onClick={()=>toggleWish(p.id,p)} className="h-9 w-9 grid place-items-center rounded-full border border-violet-100 shrink-0">
      <Heart size={15} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button>
@@ -116,7 +117,7 @@ export default function Home(){
  },[buildUrl,fetchPage,dataSaver]);
  const applyPage=useCallback((d:any,append:boolean)=>{
   const incoming=personalized&&personal?sortByScore(d.products||[],personal):(d.products||[]);
-  setProducts(prev=>{ if(!append) return incoming;
+  setProducts(prev=>{ if(!append) return uniq(incoming);
    const ids=new Set(prev.map((x:any)=>x.id));
    return [...prev,...incoming.filter((x:any)=>!ids.has(x.id))]; });
   const no=d.nextOffset??PAGE_SIZE;
@@ -181,7 +182,7 @@ export default function Home(){
   const idle=(window as any).requestIdleCallback;
   if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
-       setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
+       setViewed(uniq(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]")));
        setCollected(localStorage.getItem("ms-coupon")||""); }catch{}
   try{ setPersonal(readInterests()); }catch{}
   setPersonalReady(true); },[]); // eslint-disable-line
@@ -198,7 +199,8 @@ export default function Home(){
        .filter((x:any)=>!viewed.some((v:any)=>v.id===x.id)).slice(0,12)); }).catch(()=>{}); }
    const catKw=personal?.categories?.[0]||personal?.keyword;
    if(catKw) fetchPage(`/api/products?q=${encodeURIComponent(catKw)}&sort=new&limit=16&offset=0`)
-    .then(d=>{ if(live) setNewInCats((d.products||[]).slice(0,12)); }).catch(()=>{});
+    .then(d=>{ if(live) setNewInCats(uniq(d.products||[])
+      .filter((x:any)=>!viewed.some((v:any)=>v.id===x.id)).slice(0,12)); }).catch(()=>{});
    // Wishlist price drops: asal qeemat dobara check, kam ho tabhi section.
    const wish=(wishItems||[]).slice(0,6);
    if(wish.length&&!dataSaver) Promise.all(wish.map((w:any)=>
@@ -278,11 +280,11 @@ export default function Home(){
  };
  const voiceSupported=typeof window!=="undefined"&&
   !!((window as any).SpeechRecognition||(window as any).webkitSpeechRecognition);
- const hSection=(title:string,items:any[],extra?:any)=>items.length>0&&
-  <section className="mt-5"><h2 className="font-black text-base flex items-center gap-1.5">
+ const hSection=(title:string,items:any[],extra?:any)=>{ const list=uniq(items); return list.length>0&&
+  <section id={`sec-${title.toLowerCase().replace(/[^a-z0-9]+/g,"-")}`} className="mt-5"><h2 className="font-black text-base flex items-center gap-1.5">
    <Sparkles size={17} className="text-violet-600"/>{title}</h2>
    <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-    {items.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32">
+    {list.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
       <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       {extra&&extra(p)}</span>
@@ -293,7 +295,7 @@ export default function Home(){
      <span className="block text-sm font-black text-rose-600">{money(p.priceCents)}
       {p.savedPriceCents&&<s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</span>
     </Link>)}
-   </div></section>;
+   </div></section>; };
  const shortcuts=[
   {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",go:()=>document.getElementById("flash")?.scrollIntoView({behavior:"smooth"})},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
@@ -409,7 +411,7 @@ export default function Home(){
   {(home?.coupons||[]).length>0&&<section id="vouchers" className="mt-5 scroll-mt-32">
    <h2 className="font-black text-base flex items-center gap-1.5"><TicketPercent size={18} className="text-amber-600"/>Vouchers for you</h2>
    <div className="mt-2 flex gap-2 overflow-x-auto no-scrollbar pb-1">
-    {home.coupons.map((c:any)=><div key={c.code}
+    {[...new Map(home.coupons.map((c:any)=>[c.code,c])).values()].map((c:any)=><div key={c.code}
      className="shrink-0 w-56 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-3 flex items-center gap-3">
      <div className="flex-1 min-w-0"><p className="font-black text-rose-600">{c.percent}% OFF</p>
       <p className="text-xs font-bold tracking-wide truncate">{c.code}</p>
@@ -430,7 +432,7 @@ export default function Home(){
      className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></button>
    </div>
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-    {home.flash.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
+    {uniq(home.flash).map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
       <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
@@ -446,7 +448,7 @@ export default function Home(){
   <section id="categories" className="mt-5 scroll-mt-32">
    <h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
    <div className="mt-2 flex gap-3 overflow-x-auto no-scrollbar pb-1">
-    {(home?.categories?.length?home.categories.map((c:any)=>c.name):cats).slice(0,20).map((name:string)=>{
+    {[...new Set<string>(home?.categories?.length?home.categories.map((c:any)=>c.name):cats)].slice(0,20).map((name:string)=>{
      const Icon=catIcon(name);
      return <button key={name} onClick={()=>pickCat(name)} className="shrink-0 w-[72px] text-center">
       <span className="mx-auto w-14 h-14 rounded-full bg-white border border-violet-100 text-violet-600 grid place-items-center shadow-sm"><Icon size={23}/></span>
@@ -504,12 +506,12 @@ export default function Home(){
    <button className="text-xs underline" onClick={clearAllFilters}>Clear all</button></div>}
 
   {/* Masonry feed */}
-  <section className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5">
-   {(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+  <section className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+   {uniq(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
   </section>
   {!imgResults&&products.length>0&&<div ref={sentinelRef} className="mt-4" aria-live="polite">
-   {loadingMore&&<div className="columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading more products">
-    {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
+   {loadingMore&&<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading more products">
+    {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
      <div className="aspect-square bg-zinc-100"/><div className="p-3 space-y-2">
      <div className="h-3 w-full bg-zinc-100 rounded"/><div className="h-3 w-2/3 bg-zinc-100 rounded"/></div></div>)}
    </div>}
@@ -519,8 +521,8 @@ export default function Home(){
    {!hasMore&&!loading&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
     You have seen everything here. Try a search for more.</p>}
   </div>}
-  {loading&&products.length===0&&<div className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading products">
-   {Array.from({length:dataSaver?4:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
+  {loading&&products.length===0&&<div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
+   {Array.from({length:dataSaver?4:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
     <div className="aspect-square bg-zinc-100"/>
     <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
     <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}

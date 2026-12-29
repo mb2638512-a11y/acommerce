@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @theme { --color-brand:#6d28d9; --color-brand2:#db2777; --font-sans: ui-sans-system, system-ui, sans-serif; }
-:root { color-scheme: light; }
+:root { color-scheme: light; --ms-css:1; }
 html.dark { color-scheme: dark; }
 body { background:#faf9fc; color:#171321; font-family:var(--font-sans); }
 .glass { background:rgba(255,255,255,.86); backdrop-filter:blur(14px); color:#171321; }

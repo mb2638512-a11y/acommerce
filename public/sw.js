@@ -1,18 +1,26 @@
-// Museshop service worker v2 — slow net ke liye:
-// - Homepage shell stale-while-revalidate: dobara khulne par foran dikhe.
+// Museshop service worker v3 — deploy ke baad purana HTML kabhi nahi:
+// - Navigation NETWORK-FIRST: hamesha taza HTML (uske hashed CSS/JS ke sath).
+//   Purana cached shell naye deploy ke baad gayab CSS mangta tha -> plain HTML.
+//   Sirf offline/timeout par cached copy ya /offline.
+// - /_next/static/ hashed assets cache-first (naam mein hash hai, badalte nahi),
+//   purane version ke caches activate par saaf.
 // - /api/products (list) + /api/home: cache-first, peeche fresh; offline par
-//   cached products dikhte hain. Qeemat order par server dobara verify karta hai.
-// - Product images runtime cache (cap ke sath), dobara download nahi.
+//   cached products. Qeemat order par server dobara verify karta hai.
+// - Product images runtime cache (cap ke sath).
 // - Checkout/order/payment API kabhi cache nahi.
-const SHELL = "museshop-shell-v2";
-const DATA = "museshop-data-v2";
-const IMG = "museshop-img-v2";
+const VERSION = "v3";
+const SHELL = `museshop-shell-${VERSION}`;
+const DATA = `museshop-data-${VERSION}`;
+const IMG = `museshop-img-${VERSION}`;
 const KEEP = [SHELL, DATA, IMG];
 const IMG_MAX = 120;
+const NAV_TIMEOUT_MS = 3500;
 
 self.addEventListener("install", (e) => {
+  // Sirf offline page pehle se rakho; "/" ya koi HTML shell cache NAHI —
+  // wahi purana shell deploy ke baad CSS-gayab wala masla banata tha.
   e.waitUntil(caches.open(SHELL)
-    .then((c) => c.addAll(["/", "/offline", "/icon.svg"]).catch(() => {}))
+    .then((c) => c.addAll(["/offline", "/icon.svg"]).catch(() => {}))
     .then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
@@ -20,13 +28,16 @@ self.addEventListener("activate", (e) => {
     .then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+self.addEventListener("message", (e) => {
+  if (e.data === "SKIP_WAITING") self.skipWaiting();
+});
 
 async function trim(cacheName, max) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
 }
-// Cache se foran, network se peeche update (stale-while-revalidate).
+// Cache se foran, network se peeche update (stale-while-revalidate) — sirf data ke liye.
 async function swr(request, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
@@ -35,6 +46,23 @@ async function swr(request, cacheName) {
     return res;
   }).catch(() => hit);
   return hit || network;
+}
+// Navigation: network pehle (taza HTML + usi deploy ke assets), timeout/offline
+// par is page ki aakhri copy, warna offline page. Copy sirf fallback hai,
+// kabhi pehla jawab nahi — is liye purana shell naye assets se takrata nahi.
+async function navigate(request) {
+  const cache = await caches.open(SHELL);
+  const network = fetch(request).then((res) => {
+    if (res.ok) cache.put(request, res.clone());
+    return res;
+  });
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_TIMEOUT_MS));
+  const fresh = await Promise.race([network.catch(() => null), timeout]);
+  if (fresh) return fresh;
+  const hit = await cache.match(request);
+  if (hit) { network.catch(() => {}); return hit; }
+  try { return await network; }
+  catch { return (await cache.match("/offline")) || Response.error(); }
 }
 
 self.addEventListener("fetch", (e) => {
@@ -65,19 +93,18 @@ self.addEventListener("fetch", (e) => {
   }
 
   if (e.request.mode === "navigate") {
-    // Shell cache se foran, fresh HTML peeche; offline par cached/offline page.
-    e.respondWith((async () => {
-      const cache = await caches.open(SHELL);
-      const hit = await cache.match(e.request) || await cache.match("/");
-      const network = fetch(e.request).then((res) => {
-        if (res.ok) cache.put(e.request, res.clone());
-        return res;
-      }).catch(() => hit || cache.match("/offline"));
-      return hit || network;
-    })());
+    e.respondWith(navigate(e.request));
     return;
   }
+  // Hashed build assets: naam badla to naya file, purana cache activate par saaf.
   if (url.pathname.startsWith("/_next/static/") || url.pathname === "/icon.svg") {
-    e.respondWith(swr(e.request, SHELL));
+    e.respondWith((async () => {
+      const cache = await caches.open(SHELL);
+      const hit = await cache.match(e.request);
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (res.ok) cache.put(e.request, res.clone());
+      return res;
+    })());
   }
 });

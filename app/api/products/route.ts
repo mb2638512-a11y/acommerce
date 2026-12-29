@@ -28,7 +28,11 @@ export async function GET(req:Request){
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
   });
-  return NextResponse.json({...result,products:result.products.map(publicProduct),
+  // List payload halka: description (=naam ki copy), sku, stock, sources
+  // detail admin ke liye hain, card ko nahi chahiye — slow net par farq padta hai.
+  const {sources:_s,...slimResult}=result as any;
+  return NextResponse.json({...slimResult,
+    products:result.products.map(p=>{ const {description,stock,sku,active,...rest}=publicProduct(p) as any; return rest; }),
     live:true,storageProducts:0},
     {headers:{"Cache-Control":"public, max-age=30, s-maxage=120, stale-while-revalidate=600"}});
 }

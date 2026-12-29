@@ -11,6 +11,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline:2px solid #8b5cf6; outline-offset:2px; }
 img { background:#f1eef8; }
+@keyframes fade-up { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+.fade-up { animation:fade-up .25s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .fade-up { animation:none; } }
 
 /* Dark mode: har surface/text/button saaf — bg-white ke saare variants,
    tinted chips, hover states, inputs, tabs, bottom nav sab cover. */

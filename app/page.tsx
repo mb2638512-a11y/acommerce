@@ -1,11 +1,11 @@
 "use client"; import { useCallback, useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link";
-import { motion } from "motion/react";
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
 
-const PAGE_SIZE=40; // har page ek jitna: pagination duplicate nahi hota
+// Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
+// baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
 const disc=(p:any)=>p.compareAtCents>p.priceCents?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
 const catIcon=(n:string)=>{ const s=n.toLowerCase();
  if(/phone|electronic|computer|gadget/.test(s))return Smartphone;
@@ -19,14 +19,13 @@ const catIcon=(n:string)=>{ const s=n.toLowerCase();
  return ShoppingBag; };
 
 function Card({p,i}:{p:any;i:number}){
- const {add,wish,wishItems=[],toggleWish,compare=[],toggleCompare}=useStore(); const d=disc(p);
+ const {add,wish,wishItems=[],toggleWish,compare=[],toggleCompare,dataSaver}=useStore(); const d=disc(p);
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const dropped=savedPrice&&p.priceCents<savedPrice;
  const inCompare=compare.some((c:any)=>c.id===p.id);
- return <motion.article initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:i<8?i*0.015:0}}
-  className="bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
+ return <article className="fade-up bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
-   <img src={thumb(p.imageUrl,480)} alt={p.name} loading={i<4?"eager":"lazy"} fetchPriority={i<4?"high":"auto"} decoding="async" className="w-full aspect-square object-cover"/>
+   <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"} decoding="async" className="w-full aspect-square object-cover"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
    <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
    {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
@@ -44,12 +43,14 @@ function Card({p,i}:{p:any;i:number}){
    <label className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 cursor-pointer">
     <input type="checkbox" checked={inCompare} onChange={()=>toggleCompare(p)} className="accent-violet-600"/>
     <Scale size={12}/>Compare</label>
-   </div></motion.article>;
+   </div></article>;
 }
 
 export default function Home(){
+ const {dataSaver}=useStore()||{};
+ const PAGE_SIZE=dataSaver?12:20;
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
- const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(PAGE_SIZE);
+ const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
  const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
@@ -69,7 +70,7 @@ export default function Home(){
  const fileRef=useRef<HTMLInputElement>(null);
  const sentinelRef=useRef<HTMLDivElement>(null);
  const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
- const nextOffsetRef=useRef(PAGE_SIZE); const queryKeyRef=useRef("");
+ const nextOffsetRef=useRef(20); const queryKeyRef=useRef("");
  const prefetchRef=useRef<{key:string;offset:number;promise:Promise<any>}|null>(null);
  const inflightRef=useRef(new Map<string,Promise<any>>());
  const pageCacheRef=useRef(new Map<string,{at:number;data:any}>());
@@ -80,11 +81,11 @@ export default function Home(){
  const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":feed==="new"?"new":"featured";
  const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
  const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
- const paramsKey=[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching?1:0].join("|");
+ const paramsKey=[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching?1:0,PAGE_SIZE].join("|");
  const buildUrl=useCallback((offset:number)=>{
   const mr=!searching&&feed==="fast"?Math.max(minRating,4.5):minRating;
   return `/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${mr}&minDiscount=${minDiscount}&limit=${PAGE_SIZE}&offset=${offset}${searching?"":feedParams}`;
- },[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching,feedParams]);
+ },[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching,feedParams,PAGE_SIZE]);
  // Ek hi URL ki duplicate call kabhi nahi; 60s memory cache se foran jawab.
  const fetchPage=useCallback((url:string)=>{
   const hit=pageCacheRef.current.get(url);
@@ -98,11 +99,12 @@ export default function Home(){
  },[]);
  // Agla page scroll end se pehle hi peeche load: user rukay baghair aage barhta hai.
  const prefetchNext=useCallback((key:string,offset:number,more:boolean)=>{
-  if(!more) { prefetchRef.current=null; return; }
+  // Data Saver: prefetch band, net sirf scroll par kharch ho.
+  if(!more||dataSaver) { prefetchRef.current=null; return; }
   if(prefetchRef.current?.key===key&&prefetchRef.current.offset===offset) return;
   const promise=fetchPage(buildUrl(offset)).catch(()=>null);
   prefetchRef.current={key,offset,promise};
- },[buildUrl,fetchPage]);
+ },[buildUrl,fetchPage,dataSaver]);
  const applyPage=useCallback((d:any,append:boolean)=>{
   setProducts(prev=>{ if(!append) return d.products||[];
    const ids=new Set(prev.map((x:any)=>x.id));
@@ -112,7 +114,7 @@ export default function Home(){
   setHasMore(!!d.hasMore); hasMoreRef.current=!!d.hasMore;
   if(d.categories?.length) setCats(d.categories);
   return {nextOffset:no,hasMore:!!d.hasMore};
- },[]);
+ },[PAGE_SIZE]);
  useEffect(()=>{
   const key=paramsKey; queryKeyRef.current=key; prefetchRef.current=null;
   setLoadMoreErr(false);
@@ -156,17 +158,20 @@ export default function Home(){
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) loadMore(); },
-   {rootMargin:"1400px 0px"});
+   {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
- },[loadMore,products.length,hasMore]);
+ },[loadMore,products.length,hasMore,dataSaver]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
    if(cachedHome) setHome(cachedHome); }catch{}
-  fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
+  const loadHome=()=>fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
    try{ sessionStorage.setItem("ms-home",JSON.stringify(d)); }catch{} }).catch(()=>{});
+  // Products pehle, sections baad mein — khaas kar slow net par.
+  const idle=(window as any).requestIdleCallback;
+  if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
        setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
-       setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
+       setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]); // eslint-disable-line
  useEffect(()=>{ if(q.trim().length<2){setSuggest([]);return;}
   const t=setTimeout(()=>{ suggestAbortRef.current?.abort();
    const ac=new AbortController(); suggestAbortRef.current=ac;
@@ -297,10 +302,10 @@ export default function Home(){
 
   {!searching&&!imgResults&&<>
   {/* Sale banner carousel — asal deals se */}
-  {banners.length>0&&<section className="mt-2 relative rounded-3xl overflow-hidden h-36 sm:h-48 bg-zinc-900">
+  {!dataSaver&&banners.length>0&&<section className="mt-2 relative rounded-3xl overflow-hidden h-36 sm:h-48 bg-zinc-900">
    {banners.map((b:any,i:number)=><button key={i} onClick={()=>pickCat(b.category)}
     className={`absolute inset-0 text-left transition-opacity duration-700 ${i===banner?"opacity-100":"opacity-0 pointer-events-none"}`}>
-    <img src={thumb(b.imageUrl,800)} alt="" fetchPriority={i===0?"high":"auto"} decoding="async" className="absolute inset-0 w-full h-full object-cover opacity-70"/>
+    <img src={thumb(b.imageUrl,480,70)} alt="" fetchPriority={i===0?"high":"auto"} decoding="async" className="absolute inset-0 w-full h-full object-cover opacity-70"/>
     <span className="absolute inset-0 bg-gradient-to-r from-violet-900/85 via-violet-900/40 to-transparent"/>
     <span className="relative block p-5 sm:p-7 text-white">
      <span className="text-[11px] font-black tracking-widest uppercase bg-rose-600 rounded-md px-2 py-0.5">Sale</span>
@@ -356,7 +361,7 @@ export default function Home(){
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {home.flash.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
-      <img src={thumb(p.imageUrl,350)} alt={p.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
+      <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
      <span className="block mt-1.5 text-sm font-black text-rose-600">{money(p.priceCents)}
       <s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.compareAtCents)}</s></span>
@@ -383,7 +388,7 @@ export default function Home(){
    <h2 className="font-black text-base flex items-center gap-1.5"><Clock size={17} className="text-violet-600"/>Recently viewed</h2>
    <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {viewed.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-28">
-     <img src={thumb(p.imageUrl,350)} alt={p.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
      <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}</span></Link>)}
    </div></section>}
@@ -436,8 +441,8 @@ export default function Home(){
     You have seen everything here. Try a search for more.</p>}
   </div>}
   {loading&&products.length===0&&<div className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading products">
-   {Array.from({length:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
-    <div className={i%2?"aspect-[4/5] bg-zinc-100":"aspect-square bg-zinc-100"}/>
+   {Array.from({length:dataSaver?4:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
+    <div className="aspect-square bg-zinc-100"/>
     <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
     <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
   </div>}
@@ -470,7 +475,7 @@ export default function Home(){
 
   {/* Filter drawer */}
   {open&&<div className="fixed inset-0 z-50 bg-black/40" onClick={()=>setOpen(false)}>
-   <motion.aside initial={{x:320}} animate={{x:0}} onClick={e=>e.stopPropagation()}
+   <aside onClick={e=>e.stopPropagation()}
     className="absolute right-0 top-0 h-full w-[86%] max-w-sm bg-white p-5 overflow-y-auto rounded-l-3xl">
     <div className="flex items-center justify-between"><h2 className="text-lg font-black">Filters</h2>
      <button onClick={()=>setOpen(false)} aria-label="Close"><X/></button></div>
@@ -519,6 +524,6 @@ export default function Home(){
      <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
      <option value="rating">Top rated</option></select>
     <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show products</Button>
-   </motion.aside></div>}
+   </aside></div>}
  </div>;
 }

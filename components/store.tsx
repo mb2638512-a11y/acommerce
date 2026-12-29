@@ -10,6 +10,22 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const [saved,setSaved]=useState<CartItem[]>([]);
  const [compare,setCompare]=useState<any[]>([]);
  const [cartOpen,setCartOpen]=useState(false);
+ // Data Saver: slow net (saveData/2g/3g) par khud on, header toggle se manual
+ // override localStorage mein yaad rehta hai.
+ const [dataSaver,setDataSaver]=useState(false);
+ const [saverAuto,setSaverAuto]=useState(false);
+ useEffect(()=>{
+   const conn=(navigator as any).connection;
+   const slow=()=>!!conn&&(conn.saveData||/^(slow-)?(2g|3g)$/.test(conn.effectiveType||""));
+   const apply=()=>{ const manual=localStorage.getItem("ms-datasaver");
+     setSaverAuto(slow());
+     setDataSaver(manual===null?slow():manual==="1"); };
+   apply(); conn?.addEventListener?.("change",apply);
+   return ()=>conn?.removeEventListener?.("change",apply);
+ },[]);
+ const toggleSaver=()=>{ const next=!dataSaver; setDataSaver(next);
+   try{localStorage.setItem("ms-datasaver",next?"1":"0");}catch{}
+   toast(next?"Data Saver on — lighter images":"Data Saver off"); };
  const [toasts,setToasts]=useState<{id:number;text:string}[]>([]);
  const toastId=useRef(0);
  const toast=(text:string)=>{ const id=++toastId.current;
@@ -63,6 +79,7 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  return <Ctx.Provider value={{cart,setCart,add,setQty,remove,cartOpen,setCartOpen,
    saved,saveForLater,moveToCart,removeSaved,
    wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,
+   dataSaver,saverAuto,toggleSaver,
    count:cart.reduce((s,i)=>s+i.qty,0),
    total:cart.reduce((s,i)=>s+i.priceCents*i.qty,0)}}>
    {children}

@@ -5,9 +5,11 @@ import { rateLimit, clientIp } from "@/lib/ratelimit";
 
 // Homepage sections ek API se: flash sale (asal discount wale), banners
 // (asal categories + asal product image/discount), categories, vouchers.
-export async function GET(req:Request){
-  if(!rateLimit(`home:${clientIp(req)}`,120,60_000))
-    return NextResponse.json({error:"Too many requests"},{status:429});
+// Slow net: cache-first — purana jawab foran, fresh peeche refresh.
+// Sirf bilkul pehli (cold) call supplier ka intezar karti hai.
+let homeCache:{at:number;data:any}|null=null;
+let homeInflight:Promise<any>|null=null;
+async function buildHome(){
   const [deals,cats]=await Promise.all([
     searchLiveCatalog({sort:"discount",minDiscount:1,limit:24,offset:0}).catch(()=>null),
     getAliCategories(0).catch(()=>null),
@@ -20,9 +22,31 @@ export async function GET(req:Request){
   }));
   const coupons=readDB().coupons.filter(c=>c.active&&c.code&&c.percent>0)
     .map(c=>({code:c.code,percent:Math.min(90,c.percent)}));
-  return NextResponse.json({
-    flash:flash.map(publicProduct), banners,
+  return {
+    // Card ko sirf ye fields chahiye — description/sku/stock bojh nahi.
+    flash:flash.map(p=>{ const {description,stock,sku,active,...rest}=publicProduct(p) as any; return rest; }),
+    banners,
     categories:topCats.map(c=>({id:c.id,name:c.name})),
     coupons,
-  },{headers:{"Cache-Control":"public, max-age=30, s-maxage=120, stale-while-revalidate=600"}});
+  };
+}
+function refreshHome(){
+  if(!homeInflight){
+    homeInflight=buildHome()
+      .then(data=>{ if(data.flash.length||!homeCache) homeCache={at:Date.now(),data}; return data; })
+      .catch(()=>homeCache?.data)
+      .finally(()=>{ homeInflight=null; });
+  }
+  return homeInflight;
+}
+export async function GET(req:Request){
+  if(!rateLimit(`home:${clientIp(req)}`,120,60_000))
+    return NextResponse.json({error:"Too many requests"},{status:429});
+  const headers={"Cache-Control":"public, max-age=30, s-maxage=120, stale-while-revalidate=600"};
+  if(homeCache){
+    if(Date.now()-homeCache.at>60_000) refreshHome(); // peeche, intezar nahi
+    return NextResponse.json(homeCache.data,{headers});
+  }
+  const data=await refreshHome();
+  return NextResponse.json(data||{flash:[],banners:[],categories:[],coupons:[]},{headers});
 }

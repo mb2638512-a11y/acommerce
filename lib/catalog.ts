@@ -34,7 +34,7 @@ const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
 // Stale-while-revalidate: fresh 60s, phir 10 min tak purana cache foran
 // do aur background mein refresh karo; supplier error/429 par bhi purana
 // cache hi chalega taake store kabhi khaali na dikhe.
-const PAGE_STALE_MS = 10*60*1000;
+const PAGE_STALE_MS = 24*60*60*1000; // purana cache 24h tak foran, fresh peeche
 const inflight = new Map<string,Promise<RemotePage>>();
 const CATEGORY_TTL = AUTO_SYNC.categoriesSeconds*1000;
 let lastStatus: SourceStatus = {supplier:"aliexpress",connected:false,products:0,priced:0,error:"AliExpress keys not saved yet"};
@@ -46,15 +46,15 @@ export function catalogCacheStatus(){
   return { syncedAt:lastSyncedAt, products, autoSync:AUTO_SYNC };
 }
 
-async function getJSON(url:string, tries=2){
+async function getJSON(url:string, tries=2, timeoutMs=8000){
   for(let i=0;i<tries;i++){
     try{
-      const r=await fetch(url,{headers:{"User-Agent":"Museshop/1.0"},cache:"no-store",signal:AbortSignal.timeout(15_000)});
+      const r=await fetch(url,{headers:{"User-Agent":"Museshop/1.0"},cache:"no-store",signal:AbortSignal.timeout(timeoutMs)});
       const t=await r.text(); let d:any; try{d=JSON.parse(t)}catch{d=null}
       if(r.ok) return {ok:true,status:r.status,data:d};
-      if(r.status===429){ await new Promise(s=>setTimeout(s,1500*(i+1))); continue; }
+      if(r.status===429&&i<tries-1){ await new Promise(s=>setTimeout(s,700*(i+1))); continue; }
       return {ok:false,status:r.status,data:d};
-    }catch{ await new Promise(s=>setTimeout(s,800*(i+1))); }
+    }catch{ if(i<tries-1) await new Promise(s=>setTimeout(s,400*(i+1))); }
   }
   return {ok:false,status:0,data:null};
 }
@@ -164,14 +164,14 @@ function aliSign(params:Record<string,string>,secret:string){
   const base=Object.keys(params).sort().map(x=>x+params[x]).join("");
   return crypto.createHash("md5").update(secret+base+secret).digest("hex").toUpperCase();
 }
-export async function aliCall(method:string, extra:Record<string,string>, tries=2){
+export async function aliCall(method:string, extra:Record<string,string>, tries=2, timeoutMs=8000){
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret) return null;
   const params:Record<string,string>={method,app_key:k.appKey,
     timestamp:new Date().toISOString().slice(0,19).replace("T"," "),format:"json",v:"2.0",sign_method:"md5",
     ...(k.accessToken?{session:k.accessToken}:{}),...extra};
   params.sign=aliSign(params,k.appSecret);
-  return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params), tries);
+  return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params), tries, timeoutMs);
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
@@ -229,7 +229,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   const r=await aliCall("aliexpress.ds.text.search",{
     keyWord:keyword,local:"en_US",countryCode:"PK",currency:"USD",
     ...(aliSort[sort]?{sortBy:aliSort[sort]}:{sortBy:"orders,desc"}),
-    pageIndex:String(page),pageSize:String(Math.min(Math.max(size,1),50))});
+    pageIndex:String(page),pageSize:String(Math.min(Math.max(size,1),50))},1,7000);
   const wrap=r?.data?.aliexpress_ds_text_search_response||r?.data;
   const result=wrap?.data||wrap?.result||wrap;
   const err=r?.data?.error_response;
@@ -317,7 +317,7 @@ function withDepths(cats:AliCategory[]):AliCategory[]{
 }
 async function fetchCategoryChildren(parentId:string):Promise<AliCategory[]|null>{
   const r=await aliCall("aliexpress.ds.category.get",
-    {parent_category_id:parentId,language:"en"},1);
+    {parent_category_id:parentId,language:"en"},1,6000);
   if(!r||r.data?.error_response) return null;
   const root=r.data?.aliexpress_ds_category_get_response?.resp_result?.result
     ||r.data?.aliexpress_ds_category_get_response?.result||r.data;
@@ -631,7 +631,7 @@ export async function getLiveProduct(id:string){
   // 1) Fresh detail API (price server-verify yahin se hoti hai).
   try{
     const r=await aliCall("aliexpress.ds.product.get",
-      {product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"});
+      {product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"},1,8000);
     if(r&&!r.data?.error_response){
       const found=mapDsProductDetail(r.data,pid);
       if(found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`))

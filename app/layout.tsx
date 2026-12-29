@@ -10,7 +10,10 @@ export const metadata={metadataBase:new URL(SITE),
  twitter:{card:"summary",title:"Museshop",description:"Quality products, honest prices, free worldwide delivery."},
  robots:{index:true,follow:true}};
 export default function RootLayout({children}:{children:React.ReactNode}){
- return <html lang="en"><body><StoreProvider><Header/><main className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-10">{children}</main>
+ return <html lang="en"><head>
+ <link rel="preconnect" href="https://ae-pic-a1.aliexpress-media.com" crossOrigin="anonymous"/>
+ <link rel="dns-prefetch" href="https://ae-pic-a1.aliexpress-media.com"/>
+ </head><body><StoreProvider><Header/><main className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-10">{children}</main>
  <footer className="border-t bg-white"><div className="mx-auto max-w-7xl px-6 py-10 grid gap-6 sm:grid-cols-4 text-sm text-zinc-600">
  <div><p className="text-lg font-extrabold grad-text">Museshop</p><p>Quality products, honest prices, delivered to your door.</p></div>
  <div><p className="font-bold text-zinc-900">Shop</p><Link className="block" href="/">Home</Link><Link className="block" href="/track">Track order</Link><Link className="block" href="/wishlist">Wishlist</Link></div>

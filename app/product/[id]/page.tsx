@@ -1,7 +1,7 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver}=useStore();
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils";
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",setCountry,countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
@@ -62,7 +62,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
   <p className={`mt-3 text-zinc-600 leading-relaxed break-words ${descMore?"":"line-clamp-4"}`}>{p.description}</p>
   {(p.description||"").length>220&&<button onClick={()=>setDescMore(!descMore)} className="mt-1 text-sm font-black text-violet-700 underline">{descMore?"See less":"See more"}</button>}
-  <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{money(priceCents)}</span>{p.compareAtCents>p.priceCents&&<><s className="text-zinc-400">{money(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span></>}
+  <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{fmt(priceCents)}</span>{p.compareAtCents>p.priceCents&&<><s className="text-zinc-400">{fmt(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span></>}
   <span className="ml-auto flex gap-2">
    <button aria-label="Share product" onClick={share} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100">
     {shared?<Check size={18} className="text-emerald-600"/>:<Share2 size={18} className="text-zinc-500"/>}</button>
@@ -77,29 +77,31 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
      className={`rounded-full px-3 min-h-10 py-1.5 text-xs font-semibold border disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
      {v.imageUrl&&<img src={thumb(v.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
-     {v.label} · {money(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
+     {v.label} · {fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
   <div className="mt-5 flex flex-wrap items-center gap-2.5"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
   <Button size="lg" className="flex-1 sm:flex-none" onClick={()=>openSheet("cart")}>Add to cart</Button><Button size="lg" variant="outline" className="flex-1 sm:flex-none" onClick={()=>openSheet("buy")}>Buy now</Button></div>
   <div className="mt-5 border rounded-2xl p-4 text-sm space-y-2">
   <p className="font-bold">Delivery</p>
   <label className="flex flex-wrap items-center gap-2 text-zinc-600">Deliver to
-   <select value={country} onChange={e=>setCountry(e.target.value)} className="h-9 max-w-[62vw] rounded-lg border px-2">
+   <select value={country} onChange={e=>setCountry?.(e.target.value)} className="h-9 max-w-[62vw] rounded-lg border px-2">
     {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select></label>
-  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Delivery time confirmed after order"} · <b className="text-emerald-600">Free delivery</b></p>
+  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery to ${countryName}: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:`Delivery time to ${countryName} confirmed after order`} · <b className="text-emerald-600">Free delivery</b></p>
+  <p className="text-zinc-500">No delivery charge at checkout — delivery is included in the price. Customs duty, if your country charges it, is paid by you.</p>
+  {currency!=="USD"&&<p className="text-zinc-500">Prices shown in {currency}{fxStale?" (exchange rate may be a few days old)":""} · you pay in USD at checkout.</p>}
   <p className="text-zinc-500">Secure prepaid payment. Track your order anytime with your Order ID.</p>
   <p className="text-zinc-500">Returns: if your parcel does not arrive, or arrives wrong or damaged,
    you get a reship or a full refund. <Link href="/refund-policy" className="underline font-semibold">Read the refund policy</Link></p>
   <div className="grid grid-cols-2 gap-2 pt-1 text-xs font-semibold">
    <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} className="text-violet-600"/>Secure payment</span>
-   <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-violet-600"/>Free delivery</span>
+   <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-violet-600"/>Free delivery to {countryName}</span>
    <span className="inline-flex items-center gap-1.5"><PackageSearch size={15} className="text-violet-600"/>Order tracking</span>
    <Link href="/refund-policy" className="inline-flex items-center gap-1.5 underline"><RotateCcw size={15} className="text-violet-600"/>Refund policy</Link>
   </div>
  </div></div></div>
  <div className="fixed bottom-14 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5">
-  <div className="min-w-0"><p className="font-black">{money(priceCents)}</p>
-  <p className="text-[11px] text-emerald-600 font-bold">Free delivery</p></div>
+  <div className="min-w-0"><p className="font-black">{fmt(priceCents)}</p>
+  <p className="text-[11px] text-emerald-600 font-bold">Free delivery to {countryName}</p></div>
   <Button className="flex-1 h-11" onClick={()=>openSheet("cart")}>Add to cart</Button>
   <Button variant="outline" className="h-11" onClick={()=>openSheet("buy")}>Buy now</Button>
  </div>
@@ -188,7 +190,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     {more.map((r:any)=><Link key={r.id} href={`/product/${r.id}`} className="shrink-0 w-32">
      <img src={thumb(r.imageUrl,350)} alt={r.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-2">{r.name}</span>
-     <span className="block text-xs font-black text-rose-600">{money(r.priceCents)}</span></Link>)}
+     <span className="block text-xs font-black text-rose-600">{fmt(r.priceCents)}</span></Link>)}
    </div></>}
   </section>
 
@@ -205,10 +207,10 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
       <img src={thumb(r.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-14 h-14 rounded-xl object-cover bg-zinc-50"/>
       <span className="flex-1 min-w-0"><span className="block text-sm font-semibold line-clamp-2">{r.name}</span>
        <span className="text-xs text-amber-500 font-bold">★ {r.rating}</span></span>
-      <b className="text-sm shrink-0">{money(i===0?priceCents:r.priceCents)}</b></label>; })}
+      <b className="text-sm shrink-0">{fmt(i===0?priceCents:r.priceCents)}</b></label>; })}
    </div>
    <div className="mt-3 flex items-center gap-3 flex-wrap">
-    <p className="font-black">Total: {money(priceCents*qty+related.slice(0,2)
+    <p className="font-black">Total: {fmt(priceCents*qty+related.slice(0,2)
       .filter((r:any)=>bundle.includes(r.id)).reduce((sum:number,r:any)=>sum+r.priceCents,0))}</p>
     <Button onClick={()=>{ add(p,qty,false);
       related.slice(0,2).filter((r:any)=>bundle.includes(r.id)).forEach((r:any)=>add(r,1,false));
@@ -224,7 +226,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
        <img src={thumb(r.imageUrl,480)} alt={r.name} loading="lazy" decoding="async" className="aspect-square w-full object-cover"/>
        <div className="p-3"><p className="text-sm font-semibold line-clamp-2">{r.name}</p>
        <p className="text-xs text-amber-500 font-bold mt-0.5">★ {r.rating}{r.soldCount?` · ${Number(r.soldCount).toLocaleString()} sold`:""}</p>
-       <p className="font-black mt-1">{money(r.priceCents)}</p></div></Link>)}</div>
+       <p className="font-black mt-1">{fmt(r.priceCents)}</p></div></Link>)}</div>
     :<p className="text-sm text-zinc-500 mt-2">More products are on the <Link href="/" className="underline font-semibold">home page</Link>.</p>}
   </section>
 
@@ -235,9 +237,9 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <div className="flex gap-3">
      <img src={thumb((variant?.imageUrl)||p.imageUrl,350)} alt="" decoding="async" className="w-20 h-20 rounded-2xl object-cover bg-zinc-50"/>
      <div className="flex-1 min-w-0">
-      <p className="text-xl font-black text-rose-600">{money(priceCents)}</p>
+      <p className="text-xl font-black text-rose-600">{fmt(priceCents)}</p>
       <p className="text-sm text-zinc-500 line-clamp-2">{p.name}</p>
-      <p className="text-xs font-bold text-emerald-600 mt-0.5">Free delivery</p>
+      <p className="text-xs font-bold text-emerald-600 mt-0.5">Free delivery to {countryName}</p>
      </div>
      <button aria-label="Close" onClick={()=>setSheet(null)}><X/></button>
     </div>
@@ -249,7 +251,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
         className={`rounded-2xl border p-2 text-left disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"border-violet-500 bg-violet-50":"border-violet-100"}`}>
         {v.imageUrl&&<img src={thumb(v.imageUrl,350)} alt="" loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-xl"/>}
         <span className="block mt-1 text-[11px] font-semibold line-clamp-2">{v.label}</span>
-        <span className="block text-xs font-black">{money(v.priceCents)}{v.stock===0?" · Sold out":""}</span>
+        <span className="block text-xs font-black">{fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</span>
        </button>)}
      </div></div>}
     <div className="mt-4 flex items-center justify-between">
@@ -261,7 +263,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      </div>
     </div>
     <Button size="lg" className="mt-5 w-full" onClick={confirmSheet}>
-     {sheet==="buy"?"Buy now":"Add to cart"} · {money(priceCents*qty)}</Button>
+     {sheet==="buy"?"Buy now":"Add to cart"} · {fmt(priceCents*qty)}</Button>
    </div></div>}
  </div>;
 }

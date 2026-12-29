@@ -1,21 +1,21 @@
 "use client"; import Link from "next/link";
 import { Scale, Trash2, ShoppingCart, Heart } from "lucide-react";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
-import { money, thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 import { discOf } from "@/components/product-card";
 
 // Compare ka alag page: 2-3 products side by side, asal price/rating/sold,
 // add to cart, wishlist, remove. Floating compare bar bhi barkarar hai.
 export default function Compare(){
- const {compare=[],setCompare,toggleCompare,add,toggleWish,wish=[]}=useStore()||{};
+ const {compare=[],setCompare,toggleCompare,add,toggleWish,wish=[],fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan"}=useStore()||{};
  const rows:[string,(p:any)=>string][]=[
-  ["Price",p=>money(p.priceCents)],
+  ["Price",p=>fmt(p.priceCents)],
   ["Discount",p=>discOf(p)?`-${discOf(p)}%`:"—"],
   ["Rating",p=>p.rating?`${p.rating} ★`:"—"],
   ["Sold",p=>p.soldCount?Number(p.soldCount).toLocaleString():"—"],
   ["Category",p=>p.category||"—"],
   ["Brand",p=>p.brand||"—"],
-  ["Delivery",()=>"Free delivery"],
+  ["Delivery",()=>`Free delivery to ${countryName} (included in price)`],
  ];
  return <div className="pb-4">
   <PageHead title="Compare products"

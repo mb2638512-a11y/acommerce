@@ -2,12 +2,12 @@ import { PolicyPage } from "@/components/policy";
 export const metadata={title:"Shipping Policy — Museshop",description:"Museshop delivery times, tracking and customs information."};
 export default function ShippingPolicy(){
  return <PolicyPage title="Shipping Policy"
-  intro="Museshop ships worldwide. Orders are prepaid and ship directly to the address you give at checkout."
+  intro="Museshop delivers to the countries listed at checkout. Orders are prepaid and ship directly to the address you give at checkout. Prices are shown in your country's currency; payment is taken in USD."
   sections={[
    {h:"Delivery time",p:[
     "Delivery time depends on the product, processing time, and your country. Each product page shows the delivery estimate for your country when it is available; otherwise the delivery time is confirmed after you order. Estimates are not guaranteed delivery dates — customs checks and local delivery services can add delays beyond our control."]},
    {h:"Delivery charge",p:[
-    "Delivery is free on Museshop orders. The price you see at checkout is the price you pay us."]},
+    "There is no delivery charge on Museshop orders — delivery is included in the product price, so the total you see at checkout is the total you pay us. The only possible extra is customs duty or local tax charged by your own country (see below)."]},
    {h:"Order processing",p:[
     "Your order is prepared after your payment is confirmed. Once it ships, a tracking number is added to your order."]},
    {h:"Tracking",p:[

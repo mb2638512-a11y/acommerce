@@ -4,6 +4,8 @@ import { getLiveProduct } from "@/lib/catalog";
 import { produceProductsList } from "@/lib/feeds";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { d1CachedJson } from "@/lib/d1-cache";
+import { countryFromRequest } from "@/lib/countries";
+import { localeMeta } from "@/lib/feeds";
 
 // Products storage se nahi: sirf AliExpress live search/pagination se (111M+ scale) server-side live search/pagination se —
 // sirf manga gaya page API se aata hai. Public response mein cost/source nahi.
@@ -14,9 +16,10 @@ export async function GET(req:Request){
   const u=new URL(req.url);
   const id=(u.searchParams.get("id")||"").slice(0,120);
   if(id){
-    const {product,related,moreToLove}=await getLiveProduct(id);
+    const country=countryFromRequest(req);
+    const {product,related,moreToLove}=await getLiveProduct(id,country);
     if(!product) return NextResponse.json({error:"Product not found"},{status:404});
-    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),moreToLove:(moreToLove||[]).map(publicProduct),live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),moreToLove:(moreToLove||[]).map(publicProduct),live:true,storageProducts:0,locale:await localeMeta(country)},{headers:{"Cache-Control":"no-store"}});
   }
   // List/search/category/feed D1 shared cache se: pehli call supplier, baad foran.
   // Detail (id) upar no-store hai; admin/checkout/order yahan aate hi nahi.
@@ -32,6 +35,7 @@ export async function GET(req:Request){
     maxDiscount:Math.min(95,Math.max(0,Number(u.searchParams.get("maxDiscount")||0)||0)),
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
+    country:countryFromRequest(req),
   }));
 
 }

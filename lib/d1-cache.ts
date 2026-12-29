@@ -48,11 +48,17 @@ async function waitUntil(p: Promise<unknown>) {
 // Frontend har param bhejta hai (q=&sort=featured&offset=0...) — default
 // hatane se cron warm ki key aur asal user call ki key ek ho jati hai.
 const DEFAULTS: Record<string, string> = {
-  q: "", category: "", categoryId: "", sort: "featured",
+  q: "", category: "", categoryId: "", sort: "featured", country: "PK",
   maxPrice: "0", minPrice: "0", minRating: "0", minDiscount: "0", maxDiscount: "0", offset: "0",
 };
 export function cacheKey(req: Request): string {
   const u = new URL(req.url);
+  // Mulk cache key ka hissa hai: ek mulk ki qeemat/offer doosre mulk ko
+  // kabhi nahi milegi. Param na ho to selector ki cookie, warna PK.
+  if (!u.searchParams.get("country")) {
+    const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)ms_country=([A-Za-z]{2})/);
+    if (m) u.searchParams.set("country", m[1].toUpperCase());
+  }
   const params = [...u.searchParams.entries()]
     .filter(([k, v]) => v !== "" && DEFAULTS[k] !== v)
     .sort(([a], [b]) => a.localeCompare(b));

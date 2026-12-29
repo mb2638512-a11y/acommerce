@@ -1,7 +1,8 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
-export default function Checkout(){ const {cart,setCart,total,setQty,remove}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
+export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
  useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
+ useEffect(()=>{ setF(prev=>prev.country===country?prev:{...prev,country}); },[country]);
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
   if(code){ setF(prev=>({...prev,coupon:code}));
    fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})
@@ -16,7 +17,7 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
    .catch(()=>{if(live){setShip(null);setShipLoading(false);}});
   return ()=>{live=false;}; },[cartKey,f.country,done]);
  const shipText=shipLoading?"Checking delivery time…":ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Delivery time confirmed after order";
- if(done) return <div className="mt-10 bg-white rounded-3xl border p-8 text-center"><h1 className="text-2xl font-black">Order placed 🎉</h1><p className="mt-2 text-zinc-600">Order ID <b>{done.id}</b> · Total <b>{money(done.totalCents)}</b> · {done.payment==="card"?"Card payment received":"Bank transfer — details will be shared after confirmation"}</p><p className="mt-1 text-sm text-zinc-500">{shipText} · Free delivery</p><Link href={done.trackPath||`/track?order=${done.id}`}><Button className="mt-5">Track your order</Button></Link><p className="mt-3 text-xs text-zinc-500">Save your Order ID — you can track delivery anytime, no account needed.</p></div>;
+ if(done) return <div className="mt-10 bg-white rounded-3xl border p-8 text-center"><h1 className="text-2xl font-black">Order placed 🎉</h1><p className="mt-2 text-zinc-600">Order ID <b>{done.id}</b> · Total <b>{fmt(done.totalCents)}</b> · {done.payment==="card"?"Card payment received":"Bank transfer — details will be shared after confirmation"}</p><p className="mt-1 text-sm text-zinc-500">{shipText} · Free delivery to {countryName} (included in price)</p><Link href={done.trackPath||`/track?order=${done.id}`}><Button className="mt-5">Track your order</Button></Link><p className="mt-3 text-xs text-zinc-500">Save your Order ID — you can track delivery anytime, no account needed.</p></div>;
  const final=Math.round(total*(1-disc/100));
  return <div className="mt-4 grid lg:grid-cols-[1fr_380px] gap-5"><section className="bg-white rounded-3xl border p-5 sm:p-6">
   <h1 className="text-xl font-black">Checkout</h1>
@@ -25,7 +26,7 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
   <button type="button" className="w-7 h-7" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
   <span className="w-6 text-center font-bold">{i.qty}</span>
   <button type="button" className="w-7 h-7" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
- <span className="text-xs text-zinc-500">{money(i.priceCents)} each</span></div></div><b>{money(i.priceCents*i.qty)}</b><button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={18} className="text-zinc-400"/></button></div>)}
+ <span className="text-xs text-zinc-500">{fmt(i.priceCents)} each</span></div></div><b>{fmt(i.priceCents*i.qty)}</b><button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={18} className="text-zinc-400"/></button></div>)}
   {cart.length>0&&<form className="mt-6 grid gap-3 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault(); if(busy)return;
    const fe:Record<string,string>={};
    if(f.name.trim().length<2)fe.name="Please enter your full name";
@@ -78,9 +79,11 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
    {Object.values(fieldErr).length>0&&<ul className="text-sm text-red-600 sm:col-span-2 list-disc pl-5">{Object.values(fieldErr).map((m,i)=><li key={i}>{m}</li>)}</ul>}
    <p className="text-xs text-zinc-500 sm:col-span-2">All orders are prepaid — Cash on Delivery is not available, as your parcel ships directly to you.</p>
    {err&&<p className="text-sm text-red-600 sm:col-span-2">{err}</p>}
-   <Button size="lg" className="sm:col-span-2" disabled={!cart.length||!pay||busy}>{busy?"Processing…":pay==="paypal"?"Pay with PayPal":pay==="twocheckout"||pay==="card"?"Pay by card":"Place order"} · {money(final)}</Button>
+   <Button size="lg" className="sm:col-span-2" disabled={!cart.length||!pay||busy}>{busy?"Processing…":pay==="paypal"?"Pay with PayPal":pay==="twocheckout"||pay==="card"?"Pay by card":"Place order"} · {fmt(final)}</Button>
   </form>}</section>
   <aside className="bg-zinc-900 text-white rounded-3xl p-5 sm:p-6 h-fit lg:sticky lg:top-4"><h2 className="font-black">Order summary</h2>
   {cart.length>0&&<div className="mt-3 space-y-2 text-sm border-b border-white/15 pb-3">{cart.map((i:any)=>
-   <p key={`${i.id}|${i.skuId||""}`} className="flex justify-between gap-3"><span className="line-clamp-1 text-white/80">{i.name} × {i.qty}</span><b>{money(i.priceCents*i.qty)}</b></p>)}</div>}<div className="mt-3 space-y-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><b>{money(total)}</b></p>{disc>0&&<p className="flex justify-between text-emerald-300"><span>Coupon −{disc}%</span><b>−{money(total-final)}</b></p>}<p className="flex justify-between"><span>Delivery</span><b className="text-emerald-300">Free</b></p>{cart.length>0&&<p className="text-xs text-white/60">{shipText}</p>}<p className="flex justify-between border-t border-white/15 pt-2 text-base"><span>Total</span><b>{money(final)}</b></p></div></aside></div>;
+   <p key={`${i.id}|${i.skuId||""}`} className="flex justify-between gap-3"><span className="line-clamp-1 text-white/80">{i.name} × {i.qty}</span><b>{fmt(i.priceCents*i.qty)}</b></p>)}</div>}<div className="mt-3 space-y-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><b>{fmt(total)}</b></p>{disc>0&&<p className="flex justify-between text-emerald-300"><span>Coupon −{disc}%</span><b>−{fmt(total-final)}</b></p>}<p className="flex justify-between"><span>Delivery to {countryName}</span><b className="text-emerald-300">Free</b></p>{cart.length>0&&<p className="text-xs text-white/60">{shipText}</p>}<p className="flex justify-between border-t border-white/15 pt-2 text-base"><span>Total</span><b>{fmt(final)}</b></p>
+ {currency!=="USD"&&<p className="text-xs text-white/60">Shown in {currency}{fxStale?" (rate may be a few days old)":""} — you pay <b className="text-white">{fmtUsd(final)} USD</b> at checkout. No delivery charge; customs duty, if charged by your country, is yours.</p>}
+ </div></aside></div>;
 }

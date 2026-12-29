@@ -3,6 +3,38 @@ import { readKeys, type Product } from "./db";
 import { cleanProductDescription } from "./description";
 import { getSettings, listFeatured } from "./settings";
 import { getD1Raw } from "./orders";
+import { countryInfo } from "./countries";
+import { fxRate } from "./fx";
+
+// Mulk/currency context: supplier ko countryCode + currency jata hai taake
+// offer/qeemat us mulk ke hisaab se aaye. Qeemat ka base hamesha USD cents
+// hai (checkout USD) — supplier local currency de to asal rate se USD mein
+// badal kar rakha jata hai, display phir local mein hota hai.
+export type LocaleCtx = { country: string; currency: string; rate: number | null };
+export async function localeCtx(country?: string): Promise<LocaleCtx> {
+  const info = countryInfo(country);
+  const fx = info.currency === "USD" ? null : await fxRate(info.currency).catch(() => null);
+  // Rate na mile to supplier se USD hi mangao — ghalat rate par qeemat
+  // bigadne se behtar hai display USD rahe.
+  return { country: info.code, currency: fx ? info.currency : "USD", rate: fx?.rate ?? null };
+}
+// Supplier amount (local cents) -> USD cents. Row apni currency bataye to
+// wahi sach hai; na bataye to jo currency mangi thi wahi mani jati hai.
+function toUsdCents(localCents: number, rowCurrency: any, ctx?: LocaleCtx): number {
+  if (!localCents) return 0;
+  const cur = String(rowCurrency || ctx?.currency || "USD").toUpperCase();
+  if (cur === "USD" || !ctx?.rate) return localCents;
+  if (cur !== ctx.currency) return localCents; // ajnabi currency: andaza nahi
+  const usd = Math.round(localCents / ctx.rate);
+  // Sanity: supplier ne currency ignore karke USD amount bhej diya ho to
+  // converted qeemat ghair-maqool chhoti hogi (maslan $9.99 -> 4 cents).
+  // Aisi surat mein amount ko USD hi samjho.
+  if (ctx.rate > 20 && usd < 25 && localCents < 10000) return localCents;
+  return usd;
+}
+const rowCurrencyOf = (p: any) => pick(p, ["targetSalePriceCurrency","target_sale_price_currency",
+  "salePriceCurrency","sale_price_currency","currencyCode","currency_code","currency",
+  "targetOriginalPriceCurrency","originalPriceCurrency"]);
 
 // Museshop — sirf AliExpress. Printful/Printify/CJ/DummyJSON hata diye gaye.
 // LIVE CATALOG ACCESS, STORED PRODUCTS = 0: 111M+ catalog storage/RAM mein
@@ -93,7 +125,7 @@ const HARAM_TERMS = [
 ];
 const haramRe = new RegExp(`\\b(${HARAM_TERMS.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")})\\b`,"i");
 export function isHaramText(text:string){ return haramRe.test(String(text||"")); }
-function aliRow(raw:any, category="Museshop"):Product{
+function aliRow(raw:any, category="Museshop", ctx?:LocaleCtx):Product{
   const price=pricer();
   // Row kabhi {item:{...}} / {product:{...}} mein lapeta aata hai.
   const p=(raw&&(raw.item||raw.product||raw.data)&&typeof (raw.item||raw.product||raw.data)==="object"
@@ -102,11 +134,12 @@ function aliRow(raw:any, category="Museshop"):Product{
   const id=String(pick(p,["itemId","item_id","productId","product_id","id","itemid","productIdStr","item_id_str"])??"")
     .replace(/[^0-9]/g,"");
   const title=String(pick(p,["title","product_title","productTitle","itemTitle","subject","name"])||"Museshop product");
-  const costCents=moneyCents(pick(p,["targetSalePrice","target_sale_price","salePrice","sale_price",
+  const rowCur=rowCurrencyOf(p);
+  const costCents=toUsdCents(moneyCents(pick(p,["targetSalePrice","target_sale_price","salePrice","sale_price",
     "offerSalePrice","offer_sale_price","appSalePrice","app_sale_price","discountPrice","discount_price",
     "price","minPrice","min_price","skuPrice","sku_price","formattedPrice","formatted_price",
     "targetOriginalPrice","target_original_price","originalPrice","original_price","maxPrice","max_price"])
-    ??pick(p.priceInfo||p.prices||p.skuInfo||{},["salePrice","price","minPrice","formattedPrice"]));
+    ??pick(p.priceInfo||p.prices||p.skuInfo||{},["salePrice","price","minPrice","formattedPrice"])),rowCur,ctx);
   const imgRaw=pick(p,["itemMainPic","item_main_pic","product_main_image_url","imageUrl","image_url",
     "mainImage","main_image","picUrl","pic_url","thumbnail","image","itemImage","productImage"]);
   const imgList=pick(p,["images","imageUrls","image_urls","imageList"]);
@@ -145,8 +178,8 @@ function aliRow(raw:any, category="Museshop"):Product{
     description:title,
     // Public label par supplier ka naam kabhi nahi.
     category:/aliexpress/i.test(rawCategory)?"Museshop":rawCategory,
-    ...price(costCents,moneyCents(pick(p,["targetOriginalPrice","target_original_price",
-      "originalPrice","original_price","maxPrice","max_price"]))), stock:99, sku:`MS-${id}`,
+    ...price(costCents,toUsdCents(moneyCents(pick(p,["targetOriginalPrice","target_original_price",
+      "originalPrice","original_price","maxPrice","max_price"])),rowCur,ctx)), stock:99, sku:`MS-${id}`,
     imageUrl, rating:Math.round(rating*10)/10, ...(brandRaw&&!/aliexpress/i.test(brandRaw)&&!/^(none|no brand|unbranded|other)$/i.test(brandRaw)?{brand:brandRaw}:{}),
     ...(sold>0?{soldCount:sold}:{}),
     source:"aliexpress", externalId:id, active:true };
@@ -196,15 +229,15 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
   return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params), tries, timeoutMs);
 }
 
-export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
-  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}`;
+export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
+  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
   if(hit && age<PAGE_STALE_MS){
     // Purana do, peeche refresh (dedupe ke sath) — user ko intezar nahi.
     if(!inflight.has(key)){
-      const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId)
+      const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId,country)
         .catch(()=>hit.data).finally(()=>inflight.delete(key));
       inflight.set(key,job);
     }
@@ -212,7 +245,7 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
   }
   // Cache nahi ya bohat purana: dedupe karke fresh lao; fail ho to purana.
   if(!inflight.has(key)){
-    const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId)
+    const job=fetchAliExpressPage(q,page,size,sort,fallback,categoryId,country)
       .then(data=>{
         if(!data.products.length && hit && hit.data.products.length) return hit.data;
         return data;
@@ -224,7 +257,7 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
   return inflight.get(key)!;
 }
 
-async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
+async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
   await refreshMarkup();
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret){
@@ -232,7 +265,8 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}`;
+  const key=`ali|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
     trending:"orders,desc",rating:"evaluation_rate,desc"};
@@ -256,13 +290,13 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
     : FEED_KEYWORDS[(Math.max(page,1)-1)%FEED_KEYWORDS.length];
   const keyword=(q||feedPick).slice(0,200);
   const r=await aliCall("aliexpress.ds.text.search",{
-    keyWord:keyword,local:"en_US",countryCode:"PK",currency:"USD",
+    keyWord:keyword,local:"en_US",countryCode:ctx.country,currency:ctx.currency,
     ...(aliSort[sort]?{sortBy:aliSort[sort]}:{sortBy:"orders,desc"}),
     pageIndex:String(page),pageSize:String(Math.min(Math.max(size,1),50))},1,7000);
   const wrap=r?.data?.aliexpress_ds_text_search_response||r?.data;
   const result=wrap?.data||wrap?.result||wrap;
   const err=r?.data?.error_response;
-  if((err||!result)&&feed) return searchAliExpress(q,page,size,sort,true,categoryId);
+  if((err||!result)&&feed) return searchAliExpress(q,page,size,sort,true,categoryId,country);
   if(err||!result){
     const stale=pageCache.get(key);
     if(stale && stale.data.products.length) return stale.data; // 429/error par purana
@@ -271,7 +305,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
     return {products:[],total:null,status:lastStatus};
   }
   const list=extractProductList(result);
-  const mapped=list.map((p:any)=>aliRow(p));
+  const mapped=list.map((p:any)=>aliRow(p,"Museshop",ctx));
   const seenIds=new Set<string>();
   const products:Product[]=mapped.filter(p=>{
     if(p.priceCents<=0||!p.externalId||seenIds.has(p.id)) return false;
@@ -862,9 +896,9 @@ export async function getAliCategories(waitMs=4000,
     error:"AliExpress categories nahi mili — approval check karein"};
 }
 
-export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
+export async function getLiveCatalog(force=false,country="PK"):Promise<LiveCatalog>{
   if(force) clearCatalogCache();
-  const first=await searchAliExpress("",1,50);
+  const first=await searchAliExpress("",1,50,"",false,"",country);
   return { products:first.products, sources:[first.status], syncedAt:lastSyncedAt||new Date().toISOString(),
     profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
@@ -906,7 +940,8 @@ export function searchVariants(q:string):string[]{
 }
 
 export const DISCOUNT_BANDS=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:30,max:39},{min:40,max:49},{min:50,max:59},{min:60,max:69},{min:70,max:79},{min:80,max:95}] as const;
-export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;maxDiscount?:number;limit?:number;offset?:number}){
+export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;maxDiscount?:number;limit?:number;offset?:number;country?:string}){
+  const country=countryInfo(opts.country).code;
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
   const sort=opts.sort||"featured"; const max=opts.maxPrice||0;
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
@@ -951,7 +986,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     const seg=Math.floor((globalPage-1)/SEGMENT_PAGES);
     const pageIn=((globalPage-1)%SEGMENT_PAGES)+1;
     const v=variantFor(seg);
-    return searchAliExpress(v.kw,pageIn,limit,v.sort,false,opts.categoryId||"");
+    return searchAliExpress(v.kw,pageIn,limit,v.sort,false,opts.categoryId||"",country);
   };
   // Sab parallel: products, settings, categories, pinned — koi kisi ka intezar nahi.
   const wantPinned=!q&&!cat&&!opts.categoryId&&offset===0&&!(opts.minDiscount||0)&&!(opts.maxDiscount||0);
@@ -1021,7 +1056,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     const tries=[...searchVariants(normQ).map(v=>[v,catName].filter(Boolean).join(" ")),
       ...(catName?[normQ]:[])];
     for(const variant of [...new Set(tries)].filter(v=>v&&v!==keyword)){
-      const alt=await searchAliExpress(variant,((effPage-1)%SEGMENT_PAGES)+1,limit,sort,false,opts.categoryId||"")
+      const alt=await searchAliExpress(variant,((effPage-1)%SEGMENT_PAGES)+1,limit,sort,false,opts.categoryId||"",country)
         .catch(()=>null);
       if(!alt||!alt.products.length) continue;
       const altMatches=alt.products.filter(p=>baseFilter(p)&&inRange(p)).length;
@@ -1139,7 +1174,7 @@ function findDetailResult(root:any):any{
   }
   return null;
 }
-export function mapDsProductDetail(root:any,pid:string):Product|null{
+export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|null{
   const res=findDetailResult(root);
   if(!res) return null;
   const base=res.ae_item_base_info_dto||res.base_info_dto||res.base_info||res;
@@ -1149,9 +1184,10 @@ export function mapDsProductDetail(root:any,pid:string):Product|null{
     ??base.ae_item_sku_info_dtos;
   const skus=asArray(skuRaw)
     .map((x:any)=>{
-      const cents=moneyCents(pick(x,["offer_sale_price","offerSalePrice","sale_price","salePrice",
-        "sku_price","skuPrice","price","app_sale_price"]));
-      const original=moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"]));
+      const skuCur=rowCurrencyOf(x);
+      const cents=toUsdCents(moneyCents(pick(x,["offer_sale_price","offerSalePrice","sale_price","salePrice",
+        "sku_price","skuPrice","price","app_sale_price"])),skuCur,ctx);
+      const original=toUsdCents(moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"])),skuCur,ctx);
       const propRows=asArray(x.ae_sku_property_dtos??x.sku_property_list??x.ae_sku_property_dto);
       const props=propRows
         .map((pr:any)=>String(pick(pr,["property_value_definition_name","sku_property_value",
@@ -1167,7 +1203,7 @@ export function mapDsProductDetail(root:any,pid:string):Product|null{
     })
     .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
   const best=skus.find((x:any)=>x._stock>0)||skus[0];
-  const baseCents=moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"]));
+  const baseCents=toUsdCents(moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"])),rowCurrencyOf(base),ctx);
   const costCents=best?best._cents:baseCents;
   const images=[...new Set([...imageList(res.ae_multimedia_info_dto),...imageList(base.image_urls),
     ...imageList(base.image_url),...imageList(res.image_urls)])];
@@ -1234,7 +1270,8 @@ export function extractSpecs(res:any,base:any):{name:string;value:string}[]{
   return out.slice(0,30);
 }
 
-export async function getLiveProduct(id:string){
+export async function getLiveProduct(id:string,country="PK"){
+  const ctx=await localeCtx(country);
   await refreshMarkup();
   const pid=parseProductId(id);
   if(!pid) return { product:null, related:[] as Product[], moreToLove:[] as Product[] };
@@ -1242,9 +1279,9 @@ export async function getLiveProduct(id:string){
   // 1) Fresh detail API (price server-verify yahin se hoti hai).
   try{
     const r=await aliCall("aliexpress.ds.product.get",
-      {product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"},1,8000);
+      {product_id:pid,ship_to_country:ctx.country,target_currency:ctx.currency,target_language:"en"},1,8000);
     if(r&&!r.data?.error_response){
-      const found=mapDsProductDetail(r.data,pid);
+      const found=mapDsProductDetail(r.data,pid,ctx);
       if(found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`))
         product=found;
       else if(found&&!isHaramText(`${found.name} ${found.category}`))
@@ -1278,7 +1315,7 @@ export async function getLiveProduct(id:string){
     }
     if(!fallback){
       // Aakhri rasta: id ko keyword bana kar live search, sirf exact match.
-      const searched=await searchAliExpress(pid,1,20).catch(()=>null);
+      const searched=await searchAliExpress(pid,1,20,"",false,"",ctx.country).catch(()=>null);
       fallback=searched?.products.find(p=>p.externalId===pid&&p.priceCents>0)||null;
     }
     if(fallback&&!isHaramText(`${fallback.name} ${fallback.category}`)){
@@ -1296,9 +1333,9 @@ export async function getLiveProduct(id:string){
   let related:Product[]=[]; let moreToLove:Product[]=[];
   if(product){
     const [rel,cat]=await Promise.all([
-      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,20).catch(()=>null),
+      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,20,"",false,"",ctx.country).catch(()=>null),
       product.category&&product.category!=="Museshop"
-        ?searchAliExpress(product.category,1,20,"trending").catch(()=>null)
+        ?searchAliExpress(product.category,1,20,"trending",false,"",ctx.country).catch(()=>null)
         :Promise.resolve(null),
     ]);
     related=(rel?.products||[]).filter(p=>p.id!==product!.id).slice(0,12);
@@ -1322,14 +1359,15 @@ export function catalogStats(c:LiveCatalog){
 // shpt_to/target_currency/target_language/sort optional. Photo server par
 // save NAHI hoti — sirf supplier ko bhej kar results wapas. File param
 // TOP signature mein shamil nahi hota.
-export async function searchByImage(bytes:Uint8Array,filename:string,mime:string){
+export async function searchByImage(bytes:Uint8Array,filename:string,mime:string,country="PK"){
+  const ctx=await localeCtx(country);
   await refreshMarkup();
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret) return {products:[] as Product[],error:"Image search is not available yet"};
   const params:Record<string,string>={method:"aliexpress.ds.image.search",app_key:k.appKey,
     timestamp:new Date().toISOString().slice(0,19).replace("T"," "),format:"json",v:"2.0",
     sign_method:"md5",...(k.accessToken?{session:k.accessToken}:{}),
-    target_language:"EN",target_currency:"USD",product_cnt:"48",shpt_to:"PK",
+    target_language:"EN",target_currency:ctx.currency,product_cnt:"48",shpt_to:ctx.country,
     sort:"LAST_VOLUME_DESC"};
   params.sign=aliSign(params,k.appSecret);
   const form=new FormData();
@@ -1350,7 +1388,7 @@ export async function searchByImage(bytes:Uint8Array,filename:string,mime:string
     return {products:[] as Product[],error:"No matches found for this photo."};
   const list=extractProductList(result);
   const seen=new Set<string>();
-  const products=list.map((p:any)=>aliRow(p)).filter(p=>{
+  const products=list.map((p:any)=>aliRow(p,"Museshop",ctx)).filter(p=>{
     if(p.priceCents<=0||!p.externalId||seen.has(p.id)) return false;
     if(isHaramText(`${p.name} ${p.category}`)) return false;
     seen.add(p.id); return true;

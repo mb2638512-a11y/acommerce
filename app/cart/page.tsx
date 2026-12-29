@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { ShoppingBag, Trash2, Truck, ShieldCheck, TicketPercent, Check } from "lucide-react";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
-import { money, thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
 // Cart ka alag page (drawer bhi barkarar): quantity, save for later, coupon
 // asal validation, summary, checkout. Qeemat order par server verify karta hai.
 export default function Cart(){
  const s=useStore()||{};
  const {cart=[],saved=[],total=0,count=0,setQty,remove,saveForLater,
-  moveToCart,removeSaved,toast}=s;
+  moveToCart,removeSaved,toast,fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan"}=s;
  const [coupon,setCoupon]=useState(""); const [percent,setPercent]=useState(0);
  const [couponMsg,setCouponMsg]=useState("");
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
@@ -37,7 +37,7 @@ export default function Cart(){
      className="font-semibold text-sm line-clamp-2">{i.name}</Link>
     {i.variantLabel&&<p className="text-xs text-zinc-500 mt-0.5">{i.variantLabel}</p>}
     <p className="mt-1 text-xs font-bold text-emerald-600 inline-flex items-center gap-1">
-     <Truck size={13}/>Free delivery</p>
+     <Truck size={13}/>Free delivery to {countryName} — included in price</p>
     <div className="mt-2 flex items-center gap-2 flex-wrap">
      {!savedRow&&<div className="flex items-center border rounded-full text-sm">
       <button className="w-8 h-8" aria-label="Decrease quantity"
@@ -45,7 +45,7 @@ export default function Cart(){
       <span className="w-7 text-center font-bold">{i.qty}</span>
       <button className="w-8 h-8" aria-label="Increase quantity"
        onClick={()=>setQty?.(i,i.qty+1)}>+</button></div>}
-     <b className="text-sm">{money(i.priceCents*(savedRow?1:i.qty))}</b>
+     <b className="text-sm">{fmt(i.priceCents*(savedRow?1:i.qty))}</b>
      {savedRow
       ?<button onClick={()=>moveToCart?.(i)}
         className="text-xs font-black text-violet-700 underline">Move to cart</button>
@@ -101,20 +101,20 @@ export default function Cart(){
       </div>
       <dl className="mt-4 space-y-2 text-sm">
        <div className="flex justify-between"><dt className="text-zinc-500">Subtotal</dt>
-        <dd className="font-bold">{money(total)}</dd></div>
+        <dd className="font-bold">{fmt(total)}</dd></div>
        {discount>0&&<div className="flex justify-between text-emerald-700">
-        <dt>Coupon ({percent}% off)</dt><dd className="font-bold">−{money(discount)}</dd></div>}
+        <dt>Coupon ({percent}% off)</dt><dd className="font-bold">−{fmt(discount)}</dd></div>}
        <div className="flex justify-between"><dt className="text-zinc-500">Delivery</dt>
         <dd className="font-bold text-emerald-600">Free</dd></div>
        <div className="flex justify-between border-t pt-3 text-base">
         <dt className="font-black">Total</dt>
-        <dd className="font-black">{money(Math.max(0,total-discount))}</dd></div>
+        <dd className="font-black">{fmt(Math.max(0,total-discount))}</dd></div>
       </dl>
       <Link href="/checkout" className={cart.length?"":"pointer-events-none opacity-50"}>
        <Button size="lg" className="mt-4 w-full" disabled={!cart.length}
         onClick={()=>{ if(coupon.trim()) try{
           localStorage.setItem("ms-coupon",coupon.trim().toUpperCase()); }catch{} }}>
-        Checkout · {money(Math.max(0,total-discount))}</Button></Link>
+        Checkout · {fmt(Math.max(0,total-discount))}</Button></Link>
       <p className="mt-3 text-[11px] text-center text-zinc-500 inline-flex items-center gap-1 w-full justify-center">
        <ShieldCheck size={13}/>Secure prepaid payment · Order tracking included</p>
       <p className="mt-1 text-[11px] text-center text-zinc-400">

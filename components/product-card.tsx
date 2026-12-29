@@ -1,7 +1,7 @@
 "use client"; import Link from "next/link";
-import { Star, ShoppingCart, Heart, Scale } from "lucide-react";
+import { Star, ShoppingCart, Heart, Scale, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store";
-import { money, thumb } from "@/lib/utils";
+import { thumb } from "@/lib/utils";
 
 export const discOf=(p:any)=>p?.compareAtCents>p?.priceCents
  ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
@@ -11,7 +11,7 @@ export const uniqProducts=(list:any[])=>{ const seen=new Set();
 // Shared product card — homepage, deals, wishlist similar sab yahi use karte
 // hain taake har page par design/overlap ek jaisa saaf rahe.
 export function ProductCard({p,i=0}:{p:any;i?:number}){
- const {add,wish=[],wishItems=[],toggleWish,compare=[],toggleCompare,dataSaver}=useStore()||{};
+ const {add,wish=[],wishItems=[],toggleWish,compare=[],toggleCompare,dataSaver,countryName="Pakistan",fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
  const d=discOf(p);
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const dropped=savedPrice&&p.priceCents<savedPrice;
@@ -22,7 +22,6 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
     width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"}
     decoding="async" className="w-full aspect-square object-cover"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
-   <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
    {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
   <div className="p-3 flex flex-col flex-1 min-w-0">
    <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
@@ -30,8 +29,10 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
     <Star size={12} fill="currentColor"/>{p.rating||"—"}
     <span className="text-zinc-400 font-normal truncate">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></p>
    <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
-    <span className="text-base font-black text-rose-600">{money(p.priceCents)}</span>
-    {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
+    <span className="text-base font-black text-rose-600">{fmt(p.priceCents)}</span>
+    {d>0&&<s className="text-[11px] text-zinc-400">{fmt(p.compareAtCents)}</s>}</div>
+   <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+    <Truck size={12}/>Free delivery to {countryName}</p>
    <div className="mt-auto pt-2 flex gap-1.5">
     <Button size="sm" className="flex-1 h-9 text-xs min-w-0" onClick={()=>add?.(p,1,true)}>
      <ShoppingCart size={13}/>Add</Button>

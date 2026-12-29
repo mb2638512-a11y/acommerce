@@ -1,7 +1,7 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation"; import Link from "next/link";
 import { PackageSearch, Copy, Check, Truck, RotateCcw, HelpCircle, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { money, thumb } from "@/lib/utils";
+import { Button } from "@/components/ui/button"; import { thumb } from "@/lib/utils";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 
 const STEPS=[["pending","Order received","We have your order and payment details."],
@@ -22,7 +22,7 @@ function TrackInner(){
  const [busy,setBusy]=useState(false); const [mine,setMine]=useState<any[]>([]);
  const [cancelPhone,setCancelPhone]=useState(""); const [cancelMsg,setCancelMsg]=useState("");
  const [copied,setCopied]=useState(false); const [estimate,setEstimate]=useState<any>(null);
- const {add,toast}=useStore()||{};
+ const {add,toast,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2),currency="PKR"}=useStore()||{};
  const justPaid=params.get("paid")==="1";
  const lookup=async(orderId:string,quiet=false)=>{
   if(!orderId.trim()) return;
@@ -87,7 +87,7 @@ function TrackInner(){
        onClick={()=>{setId(m.id);lookup(m.id);}}>
        <b className="block text-sm truncate">{m.id}</b>
        <span className="text-xs text-zinc-500">
-        {new Date(m.at).toLocaleDateString()} · {money(m.totalCents)}</span>
+        {new Date(m.at).toLocaleDateString()} · {fmt(m.totalCents)}</span>
       </button>
       {(m.items||[]).length>0&&<button
        className="text-xs font-black text-violet-700 underline shrink-0"
@@ -107,7 +107,7 @@ function TrackInner(){
        :o.status==="cancelled"?"bg-rose-100 text-rose-700"
        :"bg-violet-100 text-violet-800"}`}>{o.status}</span>
     </div>
-    <p className="mt-2 text-sm">Total <b>{money(o.totalCents)}</b> · {payLabel(o.payment)}
+    <p className="mt-2 text-sm">Total <b>{fmt(o.totalCents)}</b> · {payLabel(o.payment)}
      {o.paid?<span className="text-emerald-700 font-bold"> · Paid ✓</span>
             :<span className="text-amber-700 font-bold"> · Payment pending</span>}</p>
     {estimate&&<p className="mt-2 text-sm font-semibold inline-flex items-center gap-1.5">
@@ -162,7 +162,7 @@ function TrackInner(){
          :<p className="text-sm font-semibold line-clamp-2">{i.name}</p>}
         <p className="text-xs text-zinc-500">× {i.qty}</p>
        </div>
-       <b className="text-sm shrink-0">{money(i.priceCents*i.qty)}</b>
+       <b className="text-sm shrink-0">{fmt(i.priceCents*i.qty)}</b>
       </div>)}
     </div>
 
@@ -181,9 +181,9 @@ function TrackInner(){
      <p className="font-black text-lg">Museshop — Invoice</p>
      <p>Order {o.id} · {new Date(o.createdAt).toLocaleString()}</p>
      {o.items.map((i:any,ix:number)=><p key={ix} className="flex justify-between gap-3">
-      <span>{i.name} × {i.qty}</span><b>{money(i.priceCents*i.qty)}</b></p>)}
+      <span>{i.name} × {i.qty}</span><b>{fmt(i.priceCents*i.qty)}</b></p>)}
      <p className="flex justify-between border-t pt-2 mt-2"><span>Delivery</span><b>Free</b></p>
-     <p className="flex justify-between font-black"><span>Total</span><span>{money(o.totalCents)}</span></p>
+     <p className="flex justify-between font-black"><span>Total</span><span>{fmt(o.totalCents)}</span></p>
      <p className="text-xs text-zinc-500 mt-2">Status: {o.status}{o.paid?" · Paid":""} · museshop.omnitrade-agi.workers.dev</p>
     </div>
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { freightQuote } from "@/lib/ds";
 import { getLiveProduct } from "@/lib/catalog";
+import { countryInfo, isSupportedCountry } from "@/lib/countries";
 
 // Public delivery estimate: sirf din (days) jate hain — freight cost kabhi
 // public nahi (customer se delivery charge nahi lena, cost internal hai).
@@ -8,7 +9,8 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const id = (u.searchParams.get("id") || "").replace(/[^0-9]/g, "").slice(0, 30);
   const qty = Math.min(99, Math.max(1, Number(u.searchParams.get("qty")) || 1));
-  const country = (u.searchParams.get("country") || "PK").toUpperCase().slice(0, 2);
+  const rawCountry = (u.searchParams.get("country") || "PK").toUpperCase().slice(0, 2);
+  const country = isSupportedCountry(rawCountry) ? rawCountry : "PK";
   // Cart: items=id:qty,id:qty — combined estimate sirf tab jab HAR item ka
   // asal supplier data aaye, warna estimate null (UI andaza nahi dikhata).
   const itemsParam = u.searchParams.get("items") || "";
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
     if (best) return best;
     // Freight API jawab na de to product detail ka asal deliveryDays
     // (supplier logistics data) — andaza phir bhi nahi, data na ho to null.
-    const { product } = await getLiveProduct(i.id).catch(() => ({ product: null }));
+    const { product } = await getLiveProduct(i.id, country).catch(() => ({ product: null }));
     const d = (product as any)?.deliveryDays;
     return d ? { minDays: d, maxDays: d } : null;
   }));
@@ -36,6 +38,9 @@ export async function GET(req: Request) {
     : null;
   return NextResponse.json({
     estimate,
+    // Sach: customer se delivery charge 0 hai (hamari policy, qeemat mein
+    // shamil). Supplier freight cost internal hai, customer par nahi.
     deliveryChargeCents: 0,
+    country, countryName: countryInfo(country).name,
   }, { headers: { "Cache-Control": "no-store" } });
 }

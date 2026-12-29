@@ -2,7 +2,7 @@
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { ProductCard as Card } from "@/components/product-card"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
+import { Button } from "@/components/ui/button"; import { ProductCard as Card } from "@/components/product-card"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
 
 // Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
 // baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
@@ -21,7 +21,7 @@ const catIcon=(n:string)=>{ const s=n.toLowerCase();
 
 function HomeInner(){
  const urlParams=useSearchParams();
- const {dataSaver,cart=[],wishItems=[]}=useStore()||{};
+ const {dataSaver,cart=[],wishItems=[],fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan",currency="PKR",fxStale=false}=useStore()||{};
  const PAGE_SIZE=dataSaver?12:20;
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
@@ -279,8 +279,8 @@ function HomeInner(){
      <span className="flex items-center gap-1 text-[11px] text-amber-500 font-bold">
       <Star size={11} fill="currentColor"/>{p.rating}
       <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></span>
-     <span className="block text-sm font-black text-rose-600">{money(p.priceCents)}
-      {p.savedPriceCents&&<s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</span>
+     <span className="block text-sm font-black text-rose-600">{fmt(p.priceCents)}
+      {p.savedPriceCents&&<s className="ml-1 text-[11px] text-zinc-400 font-normal">{fmt(p.savedPriceCents)}</s>}</span>
     </Link>)}
    </div></section>; };
  const shortcuts=[
@@ -323,7 +323,7 @@ function HomeInner(){
        <span className="text-[11px] font-bold text-zinc-400">Category</span></Link>)}
       {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
        <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
-       <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
+       <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{fmt(p.priceCents)}</b></Link>)}
       {q.trim().length>=2&&<button className="w-full px-3 py-2 text-left text-xs font-bold text-violet-700 hover:bg-violet-50"
        onClick={()=>{saveRecent(q);
          window.location.href=`/search?q=${encodeURIComponent(q.trim())}`;}}>See all results for “{q}”</button>}
@@ -361,7 +361,7 @@ function HomeInner(){
     <span className="relative block p-5 sm:p-7 text-white">
      <span className="text-[11px] font-black tracking-widest uppercase bg-rose-600 rounded-md px-2 py-0.5">Sale</span>
      <span className="block mt-2 text-xl sm:text-3xl font-black line-clamp-1">{b.title}</span>
-     {b.discount>0&&<span className="block mt-1 text-sm font-bold">Up to {b.discount}% off · Free delivery</span>}
+     {b.discount>0&&<span className="block mt-1 text-sm font-bold">Up to {b.discount}% off · Free delivery to {countryName}</span>}
      <span className="mt-2 inline-flex items-center gap-1 text-xs font-black underline">Shop now <ChevronRight size={13}/></span>
     </span></button>)}
    <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
@@ -371,10 +371,13 @@ function HomeInner(){
 
   {/* Service strip */}
   <section className="mt-3 bg-white rounded-2xl border border-violet-50 grid grid-cols-3 divide-x divide-violet-50 text-center">
-   {[[ShieldCheck,"Safe Payment"],[Truck,"Free Delivery"],[RotateCcw,"Easy Refund"]].map(([Icon,label]:any)=>
+   {[[ShieldCheck,"Safe Payment"],[Truck,`Free delivery to ${countryName}`],[RotateCcw,"Easy Refund"]].map(([Icon,label]:any)=>
     <div key={label} className="py-2.5 flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-black">
      <Icon size={15} className="text-violet-600"/>{label}</div>)}
   </section>
+
+  {currency!=="USD"&&<p className="mt-2 text-center text-[11px] text-zinc-500">
+   Prices in {currency} for {countryName}{fxStale?" (exchange rate may be a few days old)":""} · checkout in USD · delivery included</p>}
 
   {/* Icon shortcuts */}
   <section className="mt-4 grid grid-cols-6 gap-1 sm:gap-2">
@@ -397,7 +400,7 @@ function HomeInner(){
     {cart.map((p:any)=><Link key={p.id+(p.skuId||"")} href={`/product/${p.id}`} className="shrink-0 w-28">
      <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
-     <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}
+     <span className="block text-xs font-black text-rose-600">{fmt(p.priceCents)}
       <span className="text-zinc-400 font-normal"> × {p.qty}</span></span></Link>)}
    </div></section>}
   {viewed[0]&&hSection(`Because you viewed ${(viewed[0].category&&viewed[0].category!=="Museshop")?viewed[0].category:"similar products"}`,because)}
@@ -441,8 +444,8 @@ function HomeInner(){
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
       <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
-     <span className="block mt-1.5 text-sm font-black text-rose-600">{money(p.priceCents)}
-      <s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.compareAtCents)}</s></span>
+     <span className="block mt-1.5 text-sm font-black text-rose-600">{fmt(p.priceCents)}
+      <s className="ml-1 text-[11px] text-zinc-400 font-normal">{fmt(p.compareAtCents)}</s></span>
      <span className="flex items-center gap-1 text-[11px] text-amber-500 font-bold">
       <Star size={11} fill="currentColor"/>{p.rating}
       <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></span>
@@ -470,7 +473,7 @@ function HomeInner(){
     {viewed.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-28">
      <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
-     <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}</span></Link>)}
+     <span className="block text-xs font-black text-rose-600">{fmt(p.priceCents)}</span></Link>)}
    </div></section>}
   </>}
 
@@ -617,7 +620,7 @@ function HomeInner(){
     </div></>}
     <h3 className="mt-6 font-bold text-sm">Delivery</h3>
     <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold text-emerald-600">
-     <Truck size={16}/>Free delivery on every order</p>
+     <Truck size={16}/>Free delivery to {countryName} on every order — included in price, no delivery charge at checkout</p>
     <h3 className="mt-6 font-bold text-sm">Sort</h3>
     <select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3">
      <option value="featured">Best Match</option><option value="trending">Top Sales</option><option value="new">New Arrival</option>

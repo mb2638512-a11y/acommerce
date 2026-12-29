@@ -1,6 +1,8 @@
 "use client"; import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { blendKbps, decideSaver, kbpsFrom, kbpsFromType, transferKbps } from "@/lib/net";
+import { countryInfo, isSupportedCountry } from "@/lib/countries";
+import { money } from "@/lib/utils";
 export type CartItem={id:string;name:string;priceCents:number;imageUrl:string;qty:number;skuId?:string;variantLabel?:string};
 export type WishItem={id:string;name:string;priceCents:number;imageUrl:string;rating?:number;soldCount?:number;category?:string;addedAt:string};
 const Ctx=createContext<any>(null);
@@ -12,6 +14,49 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const [saved,setSaved]=useState<CartItem[]>([]);
  const [compare,setCompare]=useState<any[]>([]);
  const [cartOpen,setCartOpen]=useState(false);
+ // Mulk/currency: pehli dafa auto-detect (server cf-ipcountry), phir user
+ // ki pasand save. Cookie har API ko wahi mulk deti hai, is liye badalne
+ // par reload — har page (home/search/deals/product/cart) ek hi mulk par.
+ // Qeemat base USD cents hai; fmt() mulk ki currency mein asal rate se
+ // dikhata hai, rate na mile to USD hi (andaza rate kabhi nahi).
+ const [country,setCountryState]=useState("PK");
+ const [fx,setFx]=useState<{rate:number|null;date:string|null;stale:boolean}>({rate:null,date:null,stale:false});
+ const info=countryInfo(country);
+ useEffect(()=>{
+   let saved=""; try{ saved=localStorage.getItem("ms-country")||""; }catch{}
+   const applyLocale=(code:string,rate:any,date:any,stale:any)=>{
+     setCountryState(code);
+     setFx({rate:typeof rate==="number"&&rate>0?rate:null,date:date||null,stale:!!stale});
+     try{ document.cookie=`ms_country=${code}; path=/; max-age=${365*24*3600}; samesite=lax`; }catch{}
+   };
+   if(isSupportedCountry(saved)){
+     applyLocale(saved.toUpperCase(),null,null,false);
+     fetch(`/api/locale?country=${saved.toUpperCase()}`).then(r=>r.json())
+       .then(d=>applyLocale(d.country,d.rate,d.rateDate,d.rateStale)).catch(()=>{});
+   }else{
+     fetch("/api/locale").then(r=>r.json()).then(d=>{
+       applyLocale(d.country,d.rate,d.rateDate,d.rateStale);
+       try{ localStorage.setItem("ms-country",d.country); }catch{}
+       // Pehla load PK par tha aur asal mulk aur nikla: ek dafa reload
+       // taake products/offer bhi usi mulk ke aayen.
+       if(d.country!=="PK"&&!sessionStorage.getItem("ms-locale-reloaded")){
+         sessionStorage.setItem("ms-locale-reloaded","1"); location.reload(); }
+     }).catch(()=>{});
+   }
+ },[]);
+ const setCountry=(code:string)=>{
+   if(!isSupportedCountry(code)||code===country) return;
+   try{ localStorage.setItem("ms-country",code);
+     document.cookie=`ms_country=${code}; path=/; max-age=${365*24*3600}; samesite=lax`; }catch{}
+   location.reload();
+ };
+ const fmt=(cents:number)=>{
+   if(info.currency==="USD"||!fx.rate) return money(cents);
+   try{ return new Intl.NumberFormat(info.locale,{style:"currency",currency:info.currency,
+     maximumFractionDigits:["JPY","KRW","VND","IDR","CLP","COP"].includes(info.currency)?0:2})
+     .format((cents/100)*fx.rate); }
+   catch{ return `${info.currency} ${((cents/100)*fx.rate).toFixed(2)}`; }
+ };
  // Data Saver sirf system ka kaam hai — user ko koi button/indicator nahi.
  // Net speed khud track hoti hai: 500 Kbps se neeche ON, upar OFF (650 se
  // upar ja kar, taake baar baar on/off na ho). Speed ke zariye:
@@ -168,7 +213,8 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  return <Ctx.Provider value={{cart,setCart,add,setQty,remove,cartOpen,setCartOpen,
    saved,saveForLater,moveToCart,removeSaved,
    wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,
-   dataSaver,
+   dataSaver,country,setCountry,countryName:info.name,currency:info.currency,
+   fxRate:fx.rate,fxDate:fx.date,fxStale:fx.stale,fmt,fmtUsd:money,
    count:cart.reduce((s,i)=>s+i.qty,0),
    total:cart.reduce((s,i)=>s+i.priceCents*i.qty,0)}}>
    {children}

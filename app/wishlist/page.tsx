@@ -1,14 +1,14 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import Link from "next/link"; import { useSearchParams } from "next/navigation";
 import { Heart, Share2, Check, BellRing, Trash2, Sparkles, ShoppingCart } from "lucide-react";
-import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
+import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils";
 import { Button } from "@/components/ui/button"; import { PageHead } from "@/components/page-head";
 import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
 
 // Wishlist advanced: price-drop (asal qeemat dobara check), move to cart,
 // share link, remove, similar products asal catalog se.
 function WishlistInner(){
- const {wish=[],wishItems=[],toggleWish,add,toast}=useStore()||{};
+ const {wish=[],wishItems=[],toggleWish,add,toast,fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
  const params=useSearchParams();
  const sharedIds=(params.get("items")||"").split(",").filter(Boolean).slice(0,24);
  const [list,setList]=useState<any[]>([]); const [loading,setLoading]=useState(true);
@@ -54,7 +54,7 @@ function WishlistInner(){
  const total=list.reduce((s,p)=>s+p.priceCents,0);
  return <div className="pb-4">
   <PageHead title={sharedIds.length?"Shared wishlist":"Wishlist"}
-   sub={list.length?`${list.length} saved item${list.length>1?"s":""} · ${money(total)} total${drops.length?` · ${drops.length} price drop${drops.length>1?"s":""}`:""}`
+   sub={list.length?`${list.length} saved item${list.length>1?"s":""} · ${fmt(total)} total${drops.length?` · ${drops.length} price drop${drops.length>1?"s":""}`:""}`
                    :"Products you save will appear here with price-drop alerts."}
    right={!sharedIds.length&&wish.length>0
      ?<Button variant="outline" size="sm" className="shrink-0" onClick={share}>
@@ -88,10 +88,10 @@ function WishlistInner(){
        <div className="p-3 flex flex-col flex-1 min-w-0">
         <Link href={`/product/${p.id}`}
          className="text-[13px] font-medium leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
-        <p className="font-black mt-1 text-rose-600">{money(p.priceCents)}
-         {dropped&&<s className="ml-1.5 text-xs text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</p>
+        <p className="font-black mt-1 text-rose-600">{fmt(p.priceCents)}
+         {dropped&&<s className="ml-1.5 text-xs text-zinc-400 font-normal">{fmt(p.savedPriceCents)}</s>}</p>
         {dropped&&<p className="text-[11px] font-bold text-emerald-700">
-         You save {money(p.savedPriceCents-p.priceCents)} since you saved it</p>}
+         You save {fmt(p.savedPriceCents-p.priceCents)} since you saved it</p>}
         <div className="mt-auto pt-2"><Button size="sm" className="w-full"
          onClick={()=>add?.(p,1,true)}>Move to cart</Button></div>
         {!sharedIds.length&&<button onClick={()=>toggleWish?.(p.id)}

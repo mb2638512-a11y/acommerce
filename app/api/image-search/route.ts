@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { publicProduct } from "@/lib/db";
 import { searchByImage } from "@/lib/catalog";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { countryFromRequest } from "@/lib/countries";
 
 // Image search: photo server par save nahi hoti. Supplier API limit 100KB
 // hai, frontend photo ko chhota karke bhejta hai; yahan bhi sakht limit.
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   const isWebp = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45;
   if (!isJpeg && !isPng && !isWebp)
     return NextResponse.json({ error: "That file is not a valid photo." }, { status: 400 });
-  const { products, error } = await searchByImage(bytes, "photo.jpg", file.type);
+  const { products, error } = await searchByImage(bytes, "photo.jpg", file.type, countryFromRequest(req));
   if (error && !products.length)
     return NextResponse.json({ error, products: [] }, { status: 502 });
   return NextResponse.json({ products: products.map(publicProduct) },

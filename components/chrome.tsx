@@ -1,7 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
 import { ArrowUp, Moon, Sun, X, Scale, Download, WifiOff } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useStore } from "./store"; import { money, thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
 export function ThemeToggle(){
  const [dark,setDark]=useState(false);
@@ -17,7 +17,7 @@ export function ThemeToggle(){
 
 export function Chrome(){
  const path=usePathname()||"";
- const {compare=[],setCompare}=useStore()||{};
+ const {compare=[],setCompare,fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
  const [showTop,setShowTop]=useState(false);
  const [installEvt,setInstallEvt]=useState<any>(null);
  const [installHidden,setInstallHidden]=useState(true);
@@ -106,13 +106,13 @@ export function Chrome(){
         <img src={thumb(p.imageUrl,350)} alt="" loading="lazy" decoding="async" className="w-24 h-24 object-cover rounded-2xl bg-zinc-50"/>
         <span className="block mt-2 font-semibold line-clamp-2">{p.name}</span></Link></th>)}</tr></thead>
      <tbody>
-      {[["Price",(p:any)=>money(p.priceCents)],
+      {[["Price",(p:any)=>fmt(p.priceCents)],
         ["Discount",(p:any)=>disc(p)?`-${disc(p)}%`:"—"],
         ["Rating",(p:any)=>p.rating?`${p.rating} ★`:"—"],
         ["Sold",(p:any)=>p.soldCount?Number(p.soldCount).toLocaleString():"—"],
         ["Category",(p:any)=>p.category||"—"],
         ["Brand",(p:any)=>p.brand||"—"],
-        ["Delivery",()=>"Free delivery"]].map(([label,fn]:any)=>
+        ["Delivery",()=>"Free delivery (included in price)"]].map(([label,fn]:any)=>
        <tr key={label} className="border-t">
         <td className="p-2 font-bold text-zinc-500">{label}</td>
         {compare.map((p:any)=><td key={p.id} className="p-2 font-semibold">{fn(p)}</td>)}

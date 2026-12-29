@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAliCategories } from "@/lib/catalog";
+import { getAliCategories, debugCategoryModes } from "@/lib/catalog";
 // Saari AliExpress categories gehra sync (top + subcategories) live API se.
 // Count asal fetched count hai, koi fake target nahi. Storage mein nahi.
 // Search + pagination: UI sirf manga gaya page lata hai.
@@ -13,8 +13,9 @@ export async function GET(req:Request){
   // calls ka chhota sync batch await hota hai, 8s budget ke andar — har
   // categories page visit par count/pending asal mein aage barhta hai.
   // Scroll/search calls par batch nahi, taake supplier hammer na ho.
-  const awaitBatchCalls=!q&&offset===0?12:0;
-  const {categories,total,connected,error,deep,syncing,topTotal,lastSyncAt,complete,pendingExpand}
+  const debug=u.searchParams.get("debug")==="1";
+  const awaitBatchCalls=!debug&&!q&&offset===0?12:0;
+  const {categories,total,connected,error,deep,syncing,topTotal,lastSyncAt,complete,pendingExpand,syncDebug}
     =await getAliCategories(8000,{awaitBatchCalls,batchBudgetMs:8000});
   // parent=0 sirf top categories, parent=<id> uski subcategories.
   const ids=new Set(categories.map(c=>c.id));
@@ -28,5 +29,8 @@ export async function GET(req:Request){
     return n.includes(q)||tokens.every(t=>n.includes(t)); }):scoped;
   return NextResponse.json({categories:filtered.slice(offset,offset+limit),
     total:filtered.length,allCategories:total,deep:!!deep,syncing:!!syncing,topCategories:topTotal||0,
-    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:total,lastSyncAt:lastSyncAt||null,complete:!!complete,pendingExpand:pendingExpand||0,autoSyncSeconds:3600},{headers:{"Cache-Control":"no-store"}});
+    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:total,lastSyncAt:lastSyncAt||null,complete:!!complete,pendingExpand:pendingExpand||0,autoSyncSeconds:3600,
+    syncDebug:syncDebug||null,
+    // ?debug=1&id=3 — teeno param modes ka raw count/error (secret kabhi nahi)
+    ...(debug?{debug:await debugCategoryModes((u.searchParams.get("id")||"3").slice(0,30)).catch(()=>null)}:{})},{headers:{"Cache-Control":"no-store"}});
 }

@@ -1,4 +1,6 @@
 "use client"; import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { blendKbps, decideSaver, kbpsFrom, kbpsFromType, transferKbps } from "@/lib/net";
 export type CartItem={id:string;name:string;priceCents:number;imageUrl:string;qty:number;skuId?:string;variantLabel?:string};
 export type WishItem={id:string;name:string;priceCents:number;imageUrl:string;rating?:number;soldCount?:number;category?:string;addedAt:string};
 const Ctx=createContext<any>(null);
@@ -10,22 +12,109 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const [saved,setSaved]=useState<CartItem[]>([]);
  const [compare,setCompare]=useState<any[]>([]);
  const [cartOpen,setCartOpen]=useState(false);
- // Data Saver: slow net (saveData/2g/3g) par khud on, header toggle se manual
- // override localStorage mein yaad rehta hai.
+ // Data Saver sirf system ka kaam hai — user ko koi button/indicator nahi.
+ // Net speed khud track hoti hai: 500 Kbps se neeche ON, upar OFF (650 se
+ // upar ja kar, taake baar baar on/off na ho). Speed ke zariye:
+ // navigator.connection (downlink/effectiveType/saveData), asal image/API
+ // load timing, aur zaroorat par 32KB ki halki probe file (3 minute mein
+ // ek dafa se zyada nahi). Har 30 second, page change aur net change par
+ // dobara check; mode badle to images/page size/banner/video foran naye
+ // hisaab se, page reload nahi hota.
  const [dataSaver,setDataSaver]=useState(false);
- const [saverAuto,setSaverAuto]=useState(false);
+ const saverRef=useRef(false);
+ const sampleRef=useRef<{kbps:number;at:number}|null>(null);
+ const probeAtRef=useRef(0);
+ const pendingRef=useRef<{want:boolean;count:number}|null>(null);
+ const pathname=usePathname();
  useEffect(()=>{
-   const conn=(navigator as any).connection;
-   const slow=()=>!!conn&&(conn.saveData||/^(slow-)?(2g|3g)$/.test(conn.effectiveType||""));
-   const apply=()=>{ const manual=localStorage.getItem("ms-datasaver");
-     setSaverAuto(slow());
-     setDataSaver(manual===null?slow():manual==="1"); };
-   apply(); conn?.addEventListener?.("change",apply);
-   return ()=>conn?.removeEventListener?.("change",apply);
+   try{localStorage.removeItem("ms-datasaver");}catch{} // purana manual toggle khatam
+   const conn=()=>(navigator as any).connection;
+   const estimate=():number|null=>{
+     const s=sampleRef.current;
+     if(s&&Date.now()-s.at<120_000) return s.kbps;
+     const c=conn();
+     if(c?.downlink) return c.downlink*1000; // Mbps -> Kbps
+     return kbpsFromType(c?.effectiveType);
+   };
+   const apply=(force=false)=>{
+     const c=conn();
+     if(!navigator.onLine){ // offline: halka mode hi behtar
+       saverRef.current=true; setDataSaver(true); return; }
+     const want=decideSaver(saverRef.current,estimate(),!!c?.saveData);
+     if(want===null||want===saverRef.current){ pendingRef.current=null; return; }
+     // Hadd ke qareeb speed par ek reading par na badlo — do lagataar
+     // readings ek hi taraf hon tab badlo. Bohat sust/tez par foran.
+     const kbps=estimate();
+     const extreme=!!c?.saveData||(kbps!==null&&(kbps<900||kbps>3000));
+     if(!force&&!extreme){
+       const p=pendingRef.current;
+       if(!p||p.want!==want){ pendingRef.current={want,count:1}; return; }
+       if(p.count<1){ pendingRef.current={want,count:p.count+1}; return; }
+     }
+     pendingRef.current=null;
+     saverRef.current=want; setDataSaver(want);
+   };
+   const probe=async()=>{
+     if(document.visibilityState!=="visible"||!navigator.onLine) return;
+     if(Date.now()-probeAtRef.current<180_000) return;
+     // Asal samples ya downlink mil raha ho to probe par net kharch nahi.
+     const s=sampleRef.current;
+     if((s&&Date.now()-s.at<120_000)||conn()?.downlink) return;
+     probeAtRef.current=Date.now();
+     try{
+       const url=`/net-probe.txt?r=${Date.now()}`;
+       const t0=performance.now();
+       const r=await fetch(url,{cache:"no-store"});
+       const buf=await r.arrayBuffer();
+       // Latency alag: sirf download phase (responseStart->responseEnd) gino,
+       // warna chhoti file par tez net bhi sust lagega.
+       const entry=performance.getEntriesByName(new URL(url,location.href).href)
+         .pop() as PerformanceResourceTiming|undefined;
+       const kbps=entry&&entry.responseStart>0
+         ?transferKbps(entry.transferSize||buf.byteLength,entry.responseStart,entry.responseEnd)
+         :kbpsFrom(buf.byteLength,performance.now()-t0);
+       if(kbps) sampleRef.current={kbps:blendKbps(sampleRef.current?.kbps??null,kbps)!,at:Date.now()};
+     }catch{ /* probe fail = sust/offline, apply sambhal lega */ }
+     apply(true);
+   };
+   const check=()=>{ apply(); probe(); };
+   // Asal loads se speed seekho: bari image/API kitni dair mein aayi.
+   let observer:PerformanceObserver|null=null;
+   try{
+     observer=new PerformanceObserver(list=>{
+       for(const e of list.getEntries() as PerformanceResourceTiming[]){
+         if(e.name.includes("net-probe")) continue;
+         const phase=e.responseEnd-e.responseStart;
+         if(e.transferSize<30_000||phase<80) continue;
+         const kbps=transferKbps(e.transferSize,e.responseStart,e.responseEnd);
+         if(kbps) sampleRef.current=
+           {kbps:blendKbps(sampleRef.current?.kbps??null,kbps)!,at:Date.now()};
+       }
+       apply();
+     });
+     observer.observe({type:"resource",buffered:true});
+   }catch{}
+   apply(true);
+   const firstProbe=setTimeout(probe,2500); // pehla load na roko
+   const tick=setInterval(check,30_000);
+   const c=conn();
+   const onConn=()=>check();
+   const onVis=()=>{ if(document.visibilityState==="visible") check(); };
+   c?.addEventListener?.("change",onConn);
+   window.addEventListener("online",onConn);
+   window.addEventListener("offline",onConn);
+   document.addEventListener("visibilitychange",onVis);
+   checkRef.current=check;
+   return ()=>{ clearTimeout(firstProbe); clearInterval(tick);
+     observer?.disconnect();
+     c?.removeEventListener?.("change",onConn);
+     window.removeEventListener("online",onConn);
+     window.removeEventListener("offline",onConn);
+     document.removeEventListener("visibilitychange",onVis); };
  },[]);
- const toggleSaver=()=>{ const next=!dataSaver; setDataSaver(next);
-   try{localStorage.setItem("ms-datasaver",next?"1":"0");}catch{}
-   toast(next?"Data Saver on — lighter images":"Data Saver off"); };
+ const checkRef=useRef<()=>void>(()=>{});
+ // Page change par bhi net dobara dekho (probe apni 3-minute hadd par hai).
+ useEffect(()=>{ checkRef.current(); },[pathname]);
  const [toasts,setToasts]=useState<{id:number;text:string}[]>([]);
  const toastId=useRef(0);
  const toast=(text:string)=>{ const id=++toastId.current;
@@ -79,7 +168,7 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  return <Ctx.Provider value={{cart,setCart,add,setQty,remove,cartOpen,setCartOpen,
    saved,saveForLater,moveToCart,removeSaved,
    wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,
-   dataSaver,saverAuto,toggleSaver,
+   dataSaver,
    count:cart.reduce((s,i)=>s+i.qty,0),
    total:cart.reduce((s,i)=>s+i.priceCents*i.qty,0)}}>
    {children}

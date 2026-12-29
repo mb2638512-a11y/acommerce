@@ -86,7 +86,7 @@ export default function Home(){
  const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":feed==="new"?"new":"featured";
  const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
  const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
- const paramsKey=[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching?1:0,PAGE_SIZE,personalized?personal!.keyword:""].join("|");
+ const paramsKey=[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching?1:0,personalized?personal!.keyword:""].join("|");
  const buildUrl=useCallback((offset:number)=>{
   const mr=!searching&&feed==="fast"?Math.max(minRating,4.5):minRating;
   const feedQ=personalized?personal!.keyword:q;
@@ -216,9 +216,9 @@ export default function Home(){
    .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },250);
   return ()=>clearTimeout(t); },[q]);
  const banners=home?.banners||[];
- useEffect(()=>{ if(banners.length<2)return;
+ useEffect(()=>{ if(banners.length<2||dataSaver)return;
   const id=setInterval(()=>setBanner(b=>(b+1)%banners.length),4000);
-  return ()=>clearInterval(id); },[banners.length]);
+  return ()=>clearInterval(id); },[banners.length,dataSaver]);
  useEffect(()=>{ const upd=()=>{ const now=new Date(); const end=new Date(now);
    end.setHours(23,59,59,999); const ms=Math.max(0,end.getTime()-now.getTime());
    const h=Math.floor(ms/3.6e6),m=Math.floor(ms%3.6e6/6e4),s=Math.floor(ms%6e4/1e3);

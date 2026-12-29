@@ -10,7 +10,7 @@ export default function PrivacyPolicy(){
    {h:"How we use your information",p:[
     "We use your information only to process and deliver your order, provide tracking and customer support, handle refunds, and prevent fraud. We do not sell your personal information, and we do not use it for unrelated marketing."]},
    {h:"Who we share it with",p:[
-    "Your name, address and phone number are shared with our supplier and delivery carriers only so your parcel can be prepared and delivered to you. Payment information is handled by our payment providers under their own privacy policies. We may disclose information if required by law."]},
+    "Your name, address and phone number are shared with our fulfilment and delivery partners only so your parcel can be prepared and delivered to you. Payment information is handled by our payment providers under their own privacy policies. We may disclose information if required by law."]},
    {h:"How long we keep it",p:[
     "Order records are kept as long as needed for delivery, refunds, accounting and legal obligations, after which they are deleted or anonymised."]},
    {h:"Your rights",p:[

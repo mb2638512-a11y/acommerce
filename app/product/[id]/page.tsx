@@ -1,8 +1,8 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add}=useStore();
- useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(pid) fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>setShip(d.estimate)).catch(()=>setShip(null)); },[id,qty,country]);
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add}=useStore();
+ useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews)); },[id]);
  if(!p) return notFound
   ?<div className="py-20 text-center"><p className="font-black text-lg">Product not found</p>
@@ -37,7 +37,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <select value={country} onChange={e=>setCountry(e.target.value)} className="h-9 rounded-lg border px-2">
     {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select></label>
-  <p className="text-zinc-600">{ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Estimated delivery: 10–25 days"} · <b className="text-emerald-600">Free delivery</b></p>
+  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Delivery time confirmed after order"} · <b className="text-emerald-600">Free delivery</b></p>
   <p className="text-zinc-500">Secure prepaid payment. Track your order anytime with your Order ID.</p>
   <div className="grid grid-cols-2 gap-2 pt-1 text-xs font-semibold">
    <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} className="text-violet-600"/>Secure payment</span>

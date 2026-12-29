@@ -5,7 +5,7 @@ export default function ShippingPolicy(){
   intro="Museshop ships worldwide. Orders are prepaid and ship directly to the address you give at checkout."
   sections={[
    {h:"Delivery time",p:[
-    "Delivery time depends on the product, our supplier's processing time, and your country. Each product page shows an estimated delivery time, and most orders arrive within 10–25 days. Estimates are not guaranteed delivery dates — customs checks and local delivery services can add delays beyond our control."]},
+    "Delivery time depends on the product, processing time, and your country. Each product page shows the delivery estimate for your country when it is available; otherwise the delivery time is confirmed after you order. Estimates are not guaranteed delivery dates — customs checks and local delivery services can add delays beyond our control."]},
    {h:"Delivery charge",p:[
     "Delivery is free on Museshop orders. The price you see at checkout is the price you pay us."]},
    {h:"Order processing",p:[

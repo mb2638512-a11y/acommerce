@@ -7,9 +7,9 @@ export default function Terms(){
    {h:"Orders and payment",p:[
     "All orders are prepaid. Your order is confirmed once payment is received, and it is prepared and shipped after confirmation. Cash on Delivery is not available, as parcels ship directly to you. Prices are shown in US dollars unless stated otherwise, and delivery is free."]},
    {h:"Product information",p:[
-    "We describe products as accurately as we can using supplier information, including photos, sizes and specifications. Small differences in colour or packaging can occur. If a product is unavailable after you order, we will cancel that item and refund you in full."]},
+    "We describe products as accurately as we can using the product information provided to us, including photos, sizes and specifications. Small differences in colour or packaging can occur. If a product is unavailable after you order, we will cancel that item and refund you in full."]},
    {h:"Delivery",p:[
-    "Delivery estimates depend on the product, supplier processing time and your country, and are not guaranteed dates. Import duty or local taxes charged by your country are your responsibility. Full details are in our Shipping Policy."]},
+    "Delivery estimates depend on the product, processing time and your country, and are not guaranteed dates. Import duty or local taxes charged by your country are your responsibility. Full details are in our Shipping Policy."]},
    {h:"Refunds and reships",p:[
     "If your parcel does not arrive, or you receive a wrong or damaged item, we will reship or refund as described in our Refund Policy. Refunds go back to your original payment method within 5–10 business days after approval."]},
    {h:"Your responsibilities",p:[

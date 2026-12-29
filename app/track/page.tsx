@@ -29,6 +29,6 @@ function TrackInner(){ const params=useSearchParams(); const [id,setId]=useState
  {o.trackingNumber&&<p>Tracking number <b>{o.trackingNumber}</b>{o.trackingStatus?` · ${o.trackingStatus}`:""}</p>}
  {!["delivered","cancelled"].includes(o.status)&&<p className="text-[11px] text-zinc-400">This page refreshes automatically every 30 seconds.</p>}
  {o.items.map((i:any,ix:number)=><p key={ix} className="text-zinc-600">{i.name} × {i.qty}</p>)}
- <p className="text-zinc-500">{o.paid?"Payment confirmed — nothing more to pay. Estimated delivery 10–25 days.":o.payment==="bank"?"Bank transfer details are shared after confirmation — your order ships once payment arrives.":""}</p></div>}</div>;
+ <p className="text-zinc-500">{o.paid?"Payment confirmed — nothing more to pay. Delivery time is confirmed after order and tracking updates here.":o.payment==="bank"?"Bank transfer details are shared after confirmation — your order ships once payment arrives.":""}</p></div>}</div>;
 }
 export default function Track(){ return <Suspense><TrackInner/></Suspense>; }

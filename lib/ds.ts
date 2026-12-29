@@ -25,7 +25,7 @@ const errOf = (r: any) => r?.data?.error_response
 // aliexpress.ds.freight.query — TODO: exact request shape live token ke saath
 // verify karna hai (queryDeliveryReq JSON). Response defensive parse hai taake
 // field naam thode alag hon to bhi estimate mil jaye; fail ho to null (UI
-// generic estimate dikhata hai, jhoota number nahi).
+// UI koi andaza number nahi dikhata, sirf confirmed-after-order).
 export async function freightQuote(productId: string, quantity: number,
   shipToCountry: string, skuId?: string): Promise<{ options: FreightOption[]; error?: string }> {
   const pid = String(productId).replace(/[^0-9]/g, "");
@@ -41,12 +41,17 @@ export async function freightQuote(productId: string, quantity: number,
   if (!r) return { options: [], error: "Supplier keys not saved" };
   const err = errOf(r); if (err) return { options: [], error: err };
   const rows = deepFind(r.data, (x: any) =>
-    (x.min_delivery_days != null || x.minDeliveryDays != null || x.delivery_days != null) &&
-    (x.company || x.service_name || x.logistics_service_name || x.code));
+    x.min_delivery_days != null || x.minDeliveryDays != null ||
+    x.max_delivery_days != null || x.maxDeliveryDays != null ||
+    x.delivery_days != null || x.deliveryDays != null ||
+    x.estimated_delivery_days != null || x.delivery_time != null);
+  const days = (v: any) => { const m = String(v ?? "").match(/\d+/g);
+    return m?.length ? Number(m[m.length - 1]) : null; };
   const options = rows.map((x: any) => ({
     service: String(x.company || x.service_name || x.logistics_service_name || x.code || "Standard delivery"),
     minDays: num(x.min_delivery_days ?? x.minDeliveryDays),
-    maxDays: num(x.max_delivery_days ?? x.maxDeliveryDays ?? x.delivery_days),
+    maxDays: num(x.max_delivery_days ?? x.maxDeliveryDays) ??
+      days(x.delivery_days ?? x.deliveryDays ?? x.estimated_delivery_days ?? x.delivery_time),
     freightCents: (() => { const f = num(x.shipping_fee ?? x.freight_fee ?? x.price ?? x.shipping_fee_format);
       return f == null ? null : Math.round(f * 100); })(),
   })).filter((o: FreightOption) => o.minDays != null || o.maxDays != null);

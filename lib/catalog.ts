@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { readKeys, type Product } from "./db";
+import { cleanProductDescription } from "./description";
 import { getSettings, listFeatured } from "./settings";
 
 // Museshop — sirf AliExpress. Printful/Printify/CJ/DummyJSON hata diye gaye.
@@ -547,8 +548,12 @@ export function mapDsProductDetail(root:any,pid:string):Product|null{
   const costCents=best?best._cents:baseCents;
   const images=[...new Set([...imageList(res.ae_multimedia_info_dto),...imageList(base.image_urls),
     ...imageList(base.image_url),...imageList(res.image_urls)])];
-  const desc=String(pick(base,["mobile_detail","detail","description"])||"")
-    .replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,1500);
+  // mobile_detail aksar moduleList JSON hota hai; parser sirf text modules
+  // nikaalta hai. Khaali/garbage JSON par product naam hi description hai,
+  // raw JSON customer ko kabhi nahi jayega.
+  const desc=[base.mobile_detail,base.detail,base.description,
+      res.mobile_detail,res.detail,res.description]
+    .map(raw=>cleanProductDescription(raw)).find(Boolean)||title;
   const sold=Number(String(pick(base,["sales_count","sold_count","orders","trade_count"])??"").replace(/[^0-9]/g,""));
   const logistics=res.logistics_info_dto||res.ae_logistics_info_dto||{};
   const product:Product={...aliRow({itemId:pick(base,["product_id","productId","item_id"])||pid,

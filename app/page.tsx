@@ -1,8 +1,8 @@
-"use client"; import { useCallback, useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link";
+"use client"; import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link"; import { useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
+import { Button } from "@/components/ui/button"; import { ProductCard as Card } from "@/components/product-card"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
 
 // Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
 // baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
@@ -19,43 +19,16 @@ const catIcon=(n:string)=>{ const s=n.toLowerCase();
  if(/jewel|watch/.test(s))return Gem;
  return ShoppingBag; };
 
-function Card({p,i}:{p:any;i:number}){
- const {add,wish,wishItems=[],toggleWish,compare=[],toggleCompare,dataSaver}=useStore(); const d=disc(p);
- const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
- const dropped=savedPrice&&p.priceCents<savedPrice;
- const inCompare=compare.some((c:any)=>c.id===p.id);
- return <article className="fade-up bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden h-full flex flex-col">
-  <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
-   <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"} decoding="async" className="w-full aspect-square object-cover"/>
-   {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
-   <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
-   {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
-  <div className="p-3 flex flex-col flex-1">
-   <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
-   <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold"><Star size={12} fill="currentColor"/>{p.rating}
-    <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></p>
-   <div className="mt-1 flex items-baseline gap-1.5 flex-wrap"><span className="text-base font-black text-rose-600">{money(p.priceCents)}</span>
-    {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
-   <div className="mt-auto pt-2 flex gap-1.5">
-    <Button size="sm" className="flex-1 h-9 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
-    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id,p)} className="h-9 w-9 grid place-items-center rounded-full border border-violet-100 shrink-0">
-     <Heart size={15} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button>
-   </div>
-   <label className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 cursor-pointer">
-    <input type="checkbox" checked={inCompare} onChange={()=>toggleCompare(p)} className="accent-violet-600"/>
-    <Scale size={12}/>Compare</label>
-   </div></article>;
-}
-
-export default function Home(){
+function HomeInner(){
+ const urlParams=useSearchParams();
  const {dataSaver,cart=[],wishItems=[]}=useStore()||{};
  const PAGE_SIZE=dataSaver?12:20;
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
  const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
- const [q,setQ]=useState(""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
+ const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
- const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(""); const [catId,setCatId]=useState("");
+ const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(urlParams.get("category")||""); const [catId,setCatId]=useState(urlParams.get("categoryId")||"");
  const [catQ,setCatQ]=useState(""); const [catList,setCatList]=useState<any[]>([]);
  const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
  const [minRating,setMinRating]=useState(0); const [open,setOpen]=useState(false);
@@ -297,10 +270,10 @@ export default function Home(){
     </Link>)}
    </div></section>; };
  const shortcuts=[
-  {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",go:()=>document.getElementById("flash")?.scrollIntoView({behavior:"smooth"})},
+  {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",href:"/deals"},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
-  {label:"Vouchers",icon:TicketPercent,cls:"bg-amber-50 text-amber-600",go:()=>document.getElementById("vouchers")?.scrollIntoView({behavior:"smooth"})},
-  {label:"Categories",icon:LayoutGrid,cls:"bg-violet-50 text-violet-600",go:()=>document.getElementById("categories")?.scrollIntoView({behavior:"smooth"})},
+  {label:"Vouchers",icon:TicketPercent,cls:"bg-amber-50 text-amber-600",href:"/deals#vouchers"},
+  {label:"Categories",icon:LayoutGrid,cls:"bg-violet-50 text-violet-600",href:"/categories"},
   {label:"Track Order",icon:PackageSearch,cls:"bg-sky-50 text-sky-600",href:"/track"},
   {label:"Wishlist",icon:Heart,cls:"bg-pink-50 text-pink-600",href:"/wishlist"},
  ];
@@ -313,7 +286,7 @@ export default function Home(){
       <Search size={18} className="text-violet-600 shrink-0"/>
       <input value={q} onChange={e=>{setQ(e.target.value);setShowSug(true);}}
        onFocus={()=>setShowSug(true)} onBlur={()=>setTimeout(()=>setShowSug(false),200)}
-       onKeyDown={e=>{if(e.key==="Enter"){saveRecent(q);setShowSug(false);}}}
+       onKeyDown={e=>{if(e.key==="Enter"&&q.trim()){saveRecent(q);window.location.href=`/search?q=${encodeURIComponent(q.trim())}`;}}}
        placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent min-w-0"/>
       <button type="button" aria-label="Search by photo" title="Search by photo"
        onClick={()=>fileRef.current?.click()} className="p-1.5 text-violet-600 shrink-0">
@@ -321,7 +294,9 @@ export default function Home(){
       {voiceSupported&&<button type="button" aria-label="Voice search" title="Voice search"
        onClick={startVoice} className={`p-1.5 shrink-0 ${voiceOn?"text-rose-600 animate-pulse":"text-violet-600"}`}>
        <Mic size={19}/></button>}
-      <button onClick={()=>{saveRecent(q);setShowSug(false);}}
+      <button onClick={()=>{ if(q.trim()){ saveRecent(q);
+         window.location.href=`/search?q=${encodeURIComponent(q.trim())}`; }
+         setShowSug(false); }}
        className="grad text-white text-sm font-black rounded-full h-9 px-4 shrink-0">Search</button></label>
      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
       onChange={e=>{const f=e.target.files?.[0]; if(f)onPhoto(f); e.target.value="";}}/>
@@ -330,7 +305,8 @@ export default function Home(){
        <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
        <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
       {q.trim().length>=2&&<button className="w-full px-3 py-2 text-left text-xs font-bold text-violet-700 hover:bg-violet-50"
-       onClick={()=>{saveRecent(q);setShowSug(false);}}>See all results for “{q}”</button>}
+       onClick={()=>{saveRecent(q);
+         window.location.href=`/search?q=${encodeURIComponent(q.trim())}`;}}>See all results for “{q}”</button>}
       {q.trim().length<2&&<div className="p-3">
        {recent.length>0&&<><p className="text-xs font-black text-zinc-500 flex items-center gap-1"><Clock size={12}/>Search history</p>
         <div className="mt-2 flex flex-wrap gap-1.5">{recent.map(t=>
@@ -428,8 +404,8 @@ export default function Home(){
     <h2 className="font-black text-base flex items-center gap-1.5"><Zap size={18} className="text-rose-600" fill="currentColor"/>Flash Sale · Deals ending soon</h2>
     <span className="text-xs font-bold text-zinc-500">Ends in</span>
     <span className="bg-zinc-900 text-white text-xs font-black rounded-md px-2 py-0.5 tabular-nums">{countdown}</span>
-    <button onClick={()=>{setFeed("mega");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}}
-     className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></button>
+    <Link href="/deals"
+     className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></Link>
    </div>
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {uniq(home.flash).map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
@@ -446,7 +422,8 @@ export default function Home(){
 
   {/* Categories grid */}
   <section id="categories" className="mt-5 scroll-mt-32">
-   <h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
+   <div className="flex items-center gap-2"><h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
+   <Link href="/categories" className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">See all <ChevronRight size={13}/></Link></div>
    <div className="mt-2 flex gap-3 overflow-x-auto no-scrollbar pb-1">
     {[...new Set<string>(home?.categories?.length?home.categories.map((c:any)=>c.name):cats)].slice(0,20).map((name:string)=>{
      const Icon=catIcon(name);
@@ -532,11 +509,22 @@ export default function Home(){
    <p className="mt-3 font-black text-lg">Could not load products</p>
    <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
    <Button className="mt-4" onClick={()=>setRefreshTick(v=>v+1)}>Retry</Button></div>}
-  {!loading&&!loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center">
+  {!loading&&!loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center px-2">
    <PackageSearch className="mx-auto text-zinc-300" size={48}/>
    <p className="mt-3 font-black text-lg">No products found</p>
-   <p className="text-sm text-zinc-500 mt-1">Try a different search or clear your filters.</p>
-   <Button className="mt-4" variant="outline" onClick={()=>{setQ("");clearAllFilters();setSort("featured");setFeed("foryou");}}>Clear search & filters</Button>
+   <p className="text-sm text-zinc-500 mt-1 max-w-md mx-auto">{chips.length
+     ?`Your filters together are too strict (${chips.map((c:any)=>c.label).join(" · ")}). Remove the strictest one to see results.`
+     :q.trim()?`Nothing matched “${q.trim()}” right now. Try a shorter or different search.`
+     :"Try a different search or clear your filters."}</p>
+   <div className="mt-4 flex gap-2 justify-center flex-wrap">
+   {(()=>{ const relax=brand?{label:`Remove brand filter (${brand})`,fn:()=>setBrand("")}
+     :minDiscount?{label:`Remove ${minDiscount}%+ off filter`,fn:()=>setMinDiscount(0)}
+     :minRating?{label:`Remove ${minRating}★ & up filter`,fn:()=>setMinRating(0)}
+     :(minP||max)?{label:"Remove price filter",fn:()=>{setMinP(0);setMax(0);}}
+     :cat?{label:`Remove category filter (${cat})`,fn:()=>{setCat("");setCatId("");}}:null;
+    return relax?<Button onClick={relax.fn}>{relax.label}</Button>:null; })()}
+   <Button variant="outline" onClick={()=>{setQ("");clearAllFilters();setSort("featured");setFeed("foryou");}}>Clear search & filters</Button>
+   </div>
    <p className="mt-6 text-xs font-black text-zinc-500">Try trending searches</p>
    <div className="mt-2 flex flex-wrap justify-center gap-1.5">
     {["hoodie","earbuds","watch","shoes","bag","phone"].map(t=>
@@ -608,3 +596,4 @@ export default function Home(){
    </aside></div>}
  </div>;
 }
+export default function Home(){ return <Suspense><HomeInner/></Suspense>; }

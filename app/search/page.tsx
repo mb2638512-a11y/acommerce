@@ -1,0 +1,105 @@
+"use client"; import { Suspense, useEffect, useState } from "react";
+import Link from "next/link"; import { useRouter, useSearchParams } from "next/navigation";
+import { Search, X, TrendingUp, Clock } from "lucide-react";
+import { PageHead } from "@/components/page-head"; import { Button } from "@/components/ui/button";
+import { useProductFeed, FeedGrid } from "@/components/product-feed";
+
+// Search results ka alag page: sort tabs, filters, No products par wajah +
+// ek tap sab se sakht filter relax, trending suggestions, infinite auto-load.
+function SearchInner(){
+ const params=useSearchParams(); const router=useRouter();
+ const q=params.get("q")||"";
+ const [input,setInput]=useState(q);
+ const [sort,setSort]=useState("featured");
+ const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
+ const [minRating,setMinRating]=useState(0); const [minDiscount,setMinDiscount]=useState(0);
+ const [recent,setRecent]=useState<string[]>([]);
+ useEffect(()=>{ setInput(q);
+  try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]")); }catch{} },[q]);
+ const go=(term:string)=>{ const t=term.trim(); if(!t) return;
+  try{ const next=[t,...recent.filter(x=>x.toLowerCase()!==t.toLowerCase())].slice(0,8);
+   localStorage.setItem("museshop-recent",JSON.stringify(next)); }catch{}
+  router.push(`/search?q=${encodeURIComponent(t)}`); };
+ const feed=useProductFeed((offset,limit)=>
+  `/api/products?q=${encodeURIComponent(q)}&sort=${sort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=${limit}&offset=${offset}`,
+  [q,sort,max,minP,minRating,minDiscount]);
+ const chips=[
+  max&&{label:`Under $${max}`,clear:()=>setMax(0)},
+  minP&&{label:`Over $${minP}`,clear:()=>setMinP(0)},
+  minRating&&{label:`${minRating}★ & up`,clear:()=>setMinRating(0)},
+  minDiscount&&{label:`${minDiscount}%+ off`,clear:()=>setMinDiscount(0)},
+ ].filter(Boolean) as {label:string;clear:()=>void}[];
+ const relax=minDiscount?{label:`Remove ${minDiscount}%+ off filter`,fn:()=>setMinDiscount(0)}
+  :minRating?{label:`Remove ${minRating}★ & up filter`,fn:()=>setMinRating(0)}
+  :(minP||max)?{label:"Remove price filter",fn:()=>{setMinP(0);setMax(0);}}:null;
+ const chip=(active:boolean)=>`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${
+   active?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`;
+ return <div className="pb-4">
+  <PageHead title={q?`Results for “${q}”`:"Search"}
+   sub="Live products, real prices, free delivery."/>
+  <form className="mt-4 flex gap-2" onSubmit={e=>{e.preventDefault();go(input);}}>
+   <label className="flex-1 min-w-0 flex items-center gap-2 bg-white rounded-full pl-4 pr-2 h-11 border-2 border-violet-500/70">
+    <Search size={18} className="text-violet-600 shrink-0"/>
+    <input value={input} onChange={e=>setInput(e.target.value)}
+     placeholder="Search products, brands and deals…"
+     className="flex-1 min-w-0 outline-none text-sm bg-transparent"/>
+    {input&&<button type="button" aria-label="Clear search"
+     onClick={()=>setInput("")} className="p-1 text-zinc-400"><X size={16}/></button>}
+   </label>
+   <button className="grad text-white text-sm font-black rounded-full h-11 px-5 shrink-0">
+    Search</button>
+  </form>
+  {!q&&<div className="mt-5 bg-white rounded-3xl border border-violet-50 p-5">
+   {recent.length>0&&<><p className="text-xs font-black text-zinc-500 flex items-center gap-1">
+     <Clock size={13}/>Search history</p>
+    <div className="mt-2 flex flex-wrap gap-1.5">{recent.map(t=>
+     <button key={t} onClick={()=>go(t)}
+      className="rounded-full bg-violet-50 px-3 py-1.5 text-xs font-semibold">{t}</button>)}</div></>}
+   <p className="mt-4 text-xs font-black text-zinc-500 flex items-center gap-1">
+    <TrendingUp size={13}/>Trending searches</p>
+   <div className="mt-2 flex flex-wrap gap-1.5">
+    {["hoodie","earbuds","watch","shoes","bag","phone","t-shirt","mug"].map(t=>
+     <button key={t} onClick={()=>go(t)}
+      className="rounded-full border border-violet-100 px-3 py-1.5 text-xs font-semibold">{t}</button>)}
+   </div></div>}
+  {q&&<>
+   <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Sort results">
+    {[["featured","Best Match"],["trending","Top Sales"],["new","New Arrival"],
+      ["price-asc","Price: Low"],["price-desc","Price: High"],["rating","Top Rated"],
+      ["discount","Biggest Discount"]].map(([v,label])=>
+     <button key={v} onClick={()=>setSort(v)} className={chip(sort===v)}>{label}</button>)}
+   </div>
+   <div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Filters">
+    {[0,5,10,25,50].map(v=><button key={v} onClick={()=>setMax(v)}
+      className={chip(max===v)}>{v?`Under $${v}`:"Any price"}</button>)}
+    {[0,4,4.5].map(v=><button key={v} onClick={()=>setMinRating(v)}
+      className={chip(minRating===v)}>{v?`${v}★ & up`:"Any rating"}</button>)}
+    {[0,30,50].map(v=><button key={v} onClick={()=>setMinDiscount(v)}
+      className={chip(minDiscount===v)}>{v?`${v}%+ off`:"Any discount"}</button>)}
+   </div>
+   {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
+    {chips.map(c=><button key={c.label} onClick={c.clear}
+      className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">
+      {c.label}<X size={12}/></button>)}
+    <button className="text-xs underline" onClick={()=>{
+      setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);}}>Clear all</button>
+   </div>}
+   <div className="mt-4">
+    <FeedGrid feed={feed} emptyTitle="No products found"
+     emptyText={chips.length
+       ?`Your filters together are too strict (${chips.map(c=>c.label).join(" · ")}). Remove the strictest one to see results.`
+       :`Nothing matched “${q}” right now. Try a shorter or different search.`}
+     emptyAction={<>
+       {relax&&<Button onClick={relax.fn}>{relax.label}</Button>}
+       <Button variant="outline" onClick={()=>{
+         setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);}}>
+         Clear filters</Button>
+       {["earbuds","watch","shoes"].map(t=>
+        <Button key={t} variant="outline" onClick={()=>go(t)}>Try “{t}”</Button>)}
+     </>}
+     endText="You have seen every result. Try another search for more."/>
+   </div>
+  </>}
+ </div>;
+}
+export default function SearchPage(){ return <Suspense><SearchInner/></Suspense>; }

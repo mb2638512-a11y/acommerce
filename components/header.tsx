@@ -3,6 +3,13 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
  return <><header className="sticky top-0 z-40 glass border-b border-violet-100"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
  <Link href="/" className="text-xl font-black tracking-tight"><span className="grad-text">Muse</span>shop</Link>
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
+ <nav className="hidden lg:flex items-center gap-4 ml-6 text-sm font-bold">
+ <Link href="/deals" className="hover:text-violet-700">Deals</Link>
+ <Link href="/categories" className="hover:text-violet-700">Categories</Link>
+ <Link href="/vouchers" className="hover:text-violet-700">Vouchers</Link>
+ <Link href="/recent" className="hover:text-violet-700">Recently viewed</Link>
+ <Link href="/compare" className="hover:text-violet-700">Compare</Link>
+ </nav>
  <nav className="ml-auto flex items-center gap-1 text-sm">
  <ThemeToggle/>
  <Link href="/track" className="p-2 rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
@@ -46,6 +53,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
     <p className="flex justify-between text-sm"><span>Subtotal</span><b>{money(total)}</b></p>
     <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b className="text-emerald-600">Free</b></p>
     <Link href="/checkout" onClick={()=>setCartOpen(false)}><Button size="lg" className="w-full">Checkout · {money(total)}</Button></Link>
+    <Link href="/cart" onClick={()=>setCartOpen(false)} className="block text-center text-xs font-black text-violet-700 underline">Open full cart page</Link>
     <p className="text-[11px] text-center text-zinc-500">Secure prepaid payment · Order tracking included</p>
    </div>}
   </aside></div>}

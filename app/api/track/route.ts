@@ -22,7 +22,7 @@ export async function GET(req:Request){
       }
     }
   }catch{ /* tracking sync fail = purana data */ }
-  return NextResponse.json({order:{id:o.id,items:o.items.map(i=>({name:i.name,qty:i.qty,priceCents:i.priceCents})),
+  return NextResponse.json({order:{id:o.id,items:o.items.map((i:any)=>({id:i.id||null,name:i.name,qty:i.qty,priceCents:i.priceCents,imageUrl:i.imageUrl||null})),
     totalCents:o.totalCents,payment:o.payment,status:o.status,paid:!!o.paidAt,paidAt:o.paidAt||null,country:o.country||"PK",trackingNumber:o.trackingNumber||null,trackingStatus:o.trackingStatus||null,createdAt:o.createdAt}});
 }
 

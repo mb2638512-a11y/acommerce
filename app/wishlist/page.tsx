@@ -1,19 +1,20 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import Link from "next/link"; import { useSearchParams } from "next/navigation";
-import { Heart, Share2, Check, BellRing, Trash2 } from "lucide-react";
+import { Heart, Share2, Check, BellRing, Trash2, Sparkles, ShoppingCart } from "lucide-react";
 import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui/button"; import { PageHead } from "@/components/page-head";
+import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
 
-// Wishlist: price snapshot se price-drop badge (asal qeemat dobara check),
-// move to cart, share link (ids URL mein encode, koi account nahi).
+// Wishlist advanced: price-drop (asal qeemat dobara check), move to cart,
+// share link, remove, similar products asal catalog se.
 function WishlistInner(){
- const {wish,wishItems=[],toggleWish,add,toast}=useStore();
+ const {wish=[],wishItems=[],toggleWish,add,toast}=useStore()||{};
  const params=useSearchParams();
  const sharedIds=(params.get("items")||"").split(",").filter(Boolean).slice(0,24);
- const [list,setList]=useState<any[]>([]);
- const [shared,setShared]=useState(false);
+ const [list,setList]=useState<any[]>([]); const [loading,setLoading]=useState(true);
+ const [shared,setShared]=useState(false); const [similar,setSimilar]=useState<any[]>([]);
  const ids=sharedIds.length?sharedIds:wish;
- useEffect(()=>{ let live=true;
+ useEffect(()=>{ let live=true; setLoading(true);
   (async()=>{
    const out:any[]=[];
    for(const id of ids){
@@ -24,7 +25,20 @@ function WishlistInner(){
        else if(snap) out.push({...snap,savedPriceCents:snap.priceCents});
      }catch{ if(snap) out.push({...snap,savedPriceCents:snap.priceCents}); }
    }
-   if(live) setList(out);
+   if(live){ setList(out); setLoading(false); }
+   // Similar: pehle saved product ki category/naam se asal products,
+   // wishlist walay khud dobara nahi.
+   const first=out[0];
+   if(first&&live){
+     const kw=(first.category&&first.category!=="Museshop")
+       ?first.category:(first.name||"").split(/\s+/).slice(0,3).join(" ");
+     if(kw) try{
+       const d=await (await fetch(
+         `/api/products?q=${encodeURIComponent(kw)}&limit=16&offset=0`)).json();
+       if(live) setSimilar(uniqProducts(d.products||[])
+         .filter((p:any)=>!ids.includes(p.id)).slice(0,8));
+     }catch{}
+   } else if(live) setSimilar([]);
   })();
   return ()=>{live=false;};
  },[ids.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -36,34 +50,62 @@ function WishlistInner(){
       setTimeout(()=>setShared(false),2000); toast?.("Wishlist link copied"); }
   }catch{}
  };
- return <div className="mt-6">
-  <div className="flex items-center gap-3 flex-wrap">
-   <h1 className="text-xl font-black flex items-center gap-2">
-    <Heart size={20} className="text-pink-600"/>{sharedIds.length?"Shared wishlist":"Wishlist"}</h1>
-   {!sharedIds.length&&wish.length>0&&
-    <Button variant="outline" size="sm" className="ml-auto" onClick={share}>
-     {shared?<Check size={15}/>:<Share2 size={15}/>}Share wishlist</Button>}
-  </div>
-  {list.length===0
-   ?<p className="mt-4 text-zinc-500">Nothing saved yet. <Link className="underline" href="/">Browse products</Link></p>
-   :<div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
-    {list.map(p=>{ const dropped=p.savedPriceCents&&p.priceCents<p.savedPriceCents;
-     return <div key={p.id} className="bg-white rounded-2xl border overflow-hidden">
-      <Link href={`/product/${p.id}`} className="relative block">
-       <img src={thumb(p.imageUrl,480)} alt={p.name} loading="lazy" decoding="async" className="aspect-square w-full object-cover"/>
-       {dropped&&<span className="absolute top-2 left-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5 inline-flex items-center gap-1">
-        <BellRing size={11}/>Price dropped</span>}
-      </Link>
-      <div className="p-3">
-       <p className="text-sm font-semibold line-clamp-2">{p.name}</p>
-       <p className="font-black mt-1">{money(p.priceCents)}
-        {dropped&&<s className="ml-1.5 text-xs text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</p>
-       <Button size="sm" className="mt-2 w-full" onClick={()=>add(p,1,true)}>Move to cart</Button>
-       {!sharedIds.length&&<button onClick={()=>toggleWish(p.id)}
-        className="mt-2 w-full text-xs font-bold text-zinc-500 inline-flex items-center justify-center gap-1">
-        <Trash2 size={13}/>Remove</button>}
-      </div></div>; })}
-   </div>}
+ const drops=list.filter(p=>p.savedPriceCents&&p.priceCents<p.savedPriceCents);
+ const total=list.reduce((s,p)=>s+p.priceCents,0);
+ return <div className="pb-4">
+  <PageHead title={sharedIds.length?"Shared wishlist":"Wishlist"}
+   sub={list.length?`${list.length} saved item${list.length>1?"s":""} · ${money(total)} total${drops.length?` · ${drops.length} price drop${drops.length>1?"s":""}`:""}`
+                   :"Products you save will appear here with price-drop alerts."}
+   right={!sharedIds.length&&wish.length>0
+     ?<Button variant="outline" size="sm" className="shrink-0" onClick={share}>
+       {shared?<Check size={15}/>:<Share2 size={15}/>}Share</Button>:undefined}/>
+  {loading&&list.length===0?<div className="mt-5"><ProductGridSkeleton count={4}/></div>
+  :list.length===0
+   ?<div className="mt-6 bg-white rounded-3xl border border-violet-50 py-16 text-center px-4">
+     <Heart className="mx-auto text-zinc-300" size={48}/>
+     <p className="mt-3 font-black text-lg">Nothing saved yet</p>
+     <p className="text-sm text-zinc-500 mt-1">
+      Tap the heart on any product and we will watch its price for you.</p>
+     <div className="mt-5 flex gap-2 justify-center flex-wrap">
+      <Link href="/"><Button>Browse products</Button></Link>
+      <Link href="/deals"><Button variant="outline">See today&apos;s deals</Button></Link>
+     </div></div>
+   :<>
+    {!sharedIds.length&&list.length>1&&<div className="mt-4 flex justify-end">
+     <Button size="sm" onClick={()=>{ list.forEach(p=>add?.(p,1));
+       toast?.("All wishlist items added to cart"); }}>
+      <ShoppingCart size={15}/>Move all to cart</Button></div>}
+    <div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+     {list.map(p=>{ const dropped=p.savedPriceCents&&p.priceCents<p.savedPriceCents;
+      return <div key={p.id}
+       className="bg-white rounded-2xl border border-violet-50 overflow-hidden h-full flex flex-col min-w-0">
+       <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
+        <img src={thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350}
+         loading="lazy" decoding="async" className="aspect-square w-full object-cover"/>
+        {dropped&&<span className="absolute top-2 left-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5 inline-flex items-center gap-1">
+         <BellRing size={11}/>Price dropped</span>}
+       </Link>
+       <div className="p-3 flex flex-col flex-1 min-w-0">
+        <Link href={`/product/${p.id}`}
+         className="text-[13px] font-medium leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
+        <p className="font-black mt-1 text-rose-600">{money(p.priceCents)}
+         {dropped&&<s className="ml-1.5 text-xs text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</p>
+        {dropped&&<p className="text-[11px] font-bold text-emerald-700">
+         You save {money(p.savedPriceCents-p.priceCents)} since you saved it</p>}
+        <div className="mt-auto pt-2"><Button size="sm" className="w-full"
+         onClick={()=>add?.(p,1,true)}>Move to cart</Button></div>
+        {!sharedIds.length&&<button onClick={()=>toggleWish?.(p.id)}
+         className="mt-2 w-full text-xs font-bold text-zinc-500 inline-flex items-center justify-center gap-1">
+         <Trash2 size={13}/>Remove</button>}
+       </div></div>; })}
+    </div>
+    {similar.length>0&&<section className="mt-8">
+     <h2 className="font-black text-base flex items-center gap-1.5">
+      <Sparkles size={17} className="text-violet-600"/>Similar products you may like</h2>
+     <div className="mt-3 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+      {similar.map((p,i)=><ProductCard key={p.id} p={p} i={i}/>)}
+     </div></section>}
+   </>}
  </div>;
 }
 export default function Wishlist(){ return <Suspense><WishlistInner/></Suspense>; }

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Museshop Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login-wrap">
+  <form id="login-form" class="login-card">
+    <h1>Museshop <span>Admin</span></h1>
+    <p>Owner dashboard — orders, products, supplier payments and automation.</p>
+    <label>Admin password
+      <input type="password" id="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit" id="login-btn">Sign in</button>
+    <p id="login-error" class="error" hidden></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">Museshop <span>Admin</span></div>
+    <nav>
+      <a href="#dashboard">Dashboard</a>
+      <a href="#products">Products</a>
+      <a href="#orders">Orders</a>
+      <a href="#supplier">Supplier payments</a>
+      <a href="#automation">Automation</a>
+    </nav>
+    <div class="top-actions">
+      <button id="refresh" class="ghost">Refresh</button>
+      <button id="logout" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <p id="notice" class="notice" hidden></p>
+
+    <section id="dashboard">
+      <h2>Dashboard</h2>
+      <div id="stats" class="stats"></div>
+    </section>
+
+    <section id="products">
+      <h2>Products</h2>
+      <form id="search-form" class="row">
+        <input id="search-q" type="search" placeholder="Search live products, e.g. wireless earbuds">
+        <button type="submit">Search</button>
+      </form>
+      <div id="pinned"></div>
+      <div id="product-results" class="grid"></div>
+    </section>
+
+    <section id="orders">
+      <h2>Orders</h2>
+      <div class="row wrap" id="order-filters"></div>
+      <div id="order-list"></div>
+    </section>
+
+    <section id="supplier">
+      <h2>Supplier payments</h2>
+      <p class="muted">Supplier orders placed but not paid yet. Pay the supplier, then mark paid here.</p>
+      <div id="supplier-queue"></div>
+    </section>
+
+    <section id="automation">
+      <h2>Automation settings</h2>
+      <form id="settings-form" class="card form-grid">
+        <label>Markup %
+          <input type="number" id="set-markup" min="0" max="500" step="1">
+        </label>
+        <label>Minimum rating (0 = off)
+          <input type="number" id="set-rating" min="0" max="5" step="0.1">
+        </label>
+        <label>Max sell price USD (0 = off)
+          <input type="number" id="set-maxprice" min="0" step="1">
+        </label>
+        <label class="check"><input type="checkbox" id="set-auto-place"> Auto place supplier order on payment</label>
+        <label class="check"><input type="checkbox" id="set-auto-track"> Auto tracking sync</label>
+        <button type="submit">Save settings</button>
+      </form>
+      <div class="card row wrap">
+        <button id="sync-tracking" type="button">Sync all tracking now</button>
+        <span class="muted">Checks every processing / shipped order for fresh tracking.</span>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -7,8 +7,32 @@ import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
 import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct } from "@/lib/settings";
 import { searchAliExpress, getAliCategories } from "@/lib/catalog";
 
+
+// CORS: sirf alag admin site + localhost. Password header x-admin-password.
+const ADMIN_ORIGINS=new Set([
+ "https://museshop-admin.omnitrade-agi.workers.dev",
+ "http://localhost:3000","http://localhost:5173","http://localhost:8080",
+ "http://127.0.0.1:3000","http://127.0.0.1:5173","http://127.0.0.1:8080",
+]);
+function corsHeaders(req:Request):Record<string,string>{
+ const origin=req.headers.get("origin")||"";
+ if(!ADMIN_ORIGINS.has(origin)) return {};
+ return {"Access-Control-Allow-Origin":origin,"Vary":"Origin",
+  "Access-Control-Allow-Methods":"GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers":"Content-Type,x-admin-password",
+  "Access-Control-Max-Age":"86400"};
+}
+export async function OPTIONS(req:Request){
+ return new NextResponse(null,{status:204,headers:corsHeaders(req)});
+}
+async function withCors(req:Request,fn:()=>Promise<NextResponse>){
+ const res=await fn();
+ for(const [k,v] of Object.entries(corsHeaders(req))) res.headers.set(k,v);
+ return res;
+}
+
 // Admin: products APIs se live (RAM cache), storage mein sirf orders/settings/keys.
-export async function GET(req:Request){
+async function getAdmin(req:Request){
  // Admin locked hai ya nahi — password value kabhi nahi, sirf boolean.
  if(new URL(req.url).searchParams.get("check")==="1")
    return NextResponse.json({adminConfigured:Boolean(process.env.ADMIN_PASSWORD&&process.env.ADMIN_PASSWORD.length>=8)});
@@ -59,7 +83,7 @@ export async function GET(req:Request){
    topCategories:Object.entries(catalog.products.reduce((a:any,p)=>{a[p.category]=(a[p.category]||0)+1;return a;},{})).map(([label,value])=>({label,value})).sort((a:any,b:any)=>b.value-a.value).slice(0,8),
   }});
 }
-export async function POST(req:Request){
+async function postAdmin(req:Request){
  if(!isAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
  let b:any; try{ b=await req.json(); }catch{ return NextResponse.json({error:"Invalid request"},{status:400}); }
  const db=readDB();
@@ -166,3 +190,6 @@ export async function POST(req:Request){
    return NextResponse.json({ok:true,checked:targets.length,synced,failed}); }
  return NextResponse.json({error:"Unknown action"},{status:400});
 }
+
+export async function GET(req:Request){ return withCors(req,()=>getAdmin(req)); }
+export async function POST(req:Request){ return withCors(req,()=>postAdmin(req)); }

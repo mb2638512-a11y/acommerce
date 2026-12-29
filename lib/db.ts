@@ -5,7 +5,7 @@ const KEYS = path.join(process.cwd(), "data", "supplier-keys.json");
 // here — they come from supplier/catalog APIs on every sync (lib/catalog.ts).
 export type Product = { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; images?:string[]; rating:number; soldCount?:number; deliveryDays?:string; skuId?:string; skuAttr?:string; source:string; externalId?:string; active:boolean };
 export type OrderItem = {id:string;name:string;qty:number;priceCents:number;costCents?:number;source?:string;externalId?:string;skuId?:string;skuAttr?:string};
-export type Order = { id:string; items:OrderItem[]; totalCents:number; payment:"cod"|"bank"; status:string; name:string; phone:string; address:string; city:string; country?:string; coupon?:string; supplierOrderId?:string; trackingNumber?:string; trackingStatus?:string; freightCents?:number; createdAt:string };
+export type Order = { id:string; items:OrderItem[]; totalCents:number; payment:"card"|"bank"|"cod"; status:string; name:string; phone:string; address:string; city:string; country?:string; coupon?:string; supplierOrderId?:string; trackingNumber?:string; trackingStatus?:string; freightCents?:number; paidAt?:string; adminNote?:string; createdAt:string };
 // Storage mein sirf zaroori data: orders, coupons, reviews, subscribers,
 // chhoti sync history aur profit setting. No products, no categories.
 export type DBShape = { orders:Order[]; coupons:{code:string;percent:number;active:boolean}[]; reviews:{productId:string;name:string;stars:number;text:string;createdAt:string}[]; subscribers:string[]; syncLogs:{supplier:string;message:string;at:string}[]; profitPercent:number };

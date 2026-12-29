@@ -1,5 +1,6 @@
 import { aliCall } from "./catalog";
 import type { Order } from "./db";
+import { updateOrder } from "./orders";
 
 // Supplier (dropshipping) delivery/order/tracking helpers — server only.
 // Public frontend par supplier/API ka naam kabhi nahi jata; customer ko sirf
@@ -52,9 +53,11 @@ export async function freightQuote(productId: string, quantity: number,
   return { options };
 }
 
-// aliexpress.ds.order.create — SIRF admin manual click par call hota hai.
-// Auto-pay kabhi nahi: ds_extend_request/try_to_pay bheja hi nahi jata, order
-// supplier account mein unpaid banta hai, payment Mustafa khud karta hai.
+// aliexpress.ds.order.create — admin manual click ya Stripe payment confirm
+// hone par auto call hota hai (placeSupplierOrder neeche shared hai).
+// Supplier ko pay Stripe se NAHI hota: ds_extend_request/try_to_pay bheja hi
+// nahi jata, order supplier account mein unpaid banta hai jab tak AliExpress
+// Auto-pay (PayPal) on na ho — admin mein "supplier unpaid" saaf dikhta hai.
 // TODO: logistics_address ke province/zip/phone_country live test order par
 // verify karne hain; missing hon to city/empty fallback + safe error.
 export async function createSupplierOrder(order: Order):
@@ -106,4 +109,24 @@ export async function supplierTracking(supplierOrderId: string):
     carrier: pkg.carrier_name ? String(pkg.carrier_name) : undefined,
     status: nodes[0]?.tracking_name ? String(nodes[0].tracking_name) : undefined,
   };
+}
+
+// Shared supplier-order placement: admin manual + Stripe webhook auto dono
+// yahi use karte hain. Idempotent: supplierOrderId pehle se ho to dobara nahi.
+// Fail ho to order confirmed hi rehta hai + adminNote; refund auto kabhi nahi.
+export async function placeSupplierOrder(order: Order):
+  Promise<{ supplierOrderId?: string; error?: string; already?: boolean }> {
+  if (order.supplierOrderId)
+    return { supplierOrderId: order.supplierOrderId, already: true };
+  const r = await createSupplierOrder(order);
+  if (!r.supplierOrderId) {
+    await updateOrder(order.id, {
+      adminNote: `Supplier order failed: ${r.error || "unknown error"}`.slice(0, 300),
+    });
+    return { error: r.error || "Supplier order failed" };
+  }
+  await updateOrder(order.id, {
+    supplierOrderId: r.supplierOrderId, status: "processing", adminNote: undefined,
+  });
+  return { supplierOrderId: r.supplierOrderId };
 }

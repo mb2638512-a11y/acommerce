@@ -3,7 +3,7 @@ import { readDB, writeDB, isAdmin, readKeys, writeKeys, cleanText } from "@/lib/
 import { testSupplier, SUPPLIERS } from "@/lib/suppliers";
 import { getLiveCatalog, clearCatalogCache, catalogStats } from "@/lib/catalog";
 import { listOrders, getOrder, updateOrder } from "@/lib/orders";
-import { createSupplierOrder, supplierTracking } from "@/lib/ds";
+import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
 
 // Admin: products APIs se live (RAM cache), storage mein sirf orders/settings/keys.
 export async function GET(req:Request){
@@ -25,13 +25,13 @@ export async function GET(req:Request){
    {name:"Live Catalog (API, no product storage)",type:"catalog",status:"online",detail:`${stats.total} live products · ${stats.sellable} sellable · storage products 0`},
    {name:"Necessary Storage Only",type:"database",status:"online",detail:`${orders.length} orders · ${db.subscribers.length} subscribers · settings/keys`},
    {name:"AliExpress DS API",type:"supplier",status:keys.aliexpress?.appKey?"key-saved":"not-connected",detail:catalog.remoteTotal!=null?`${catalog.remoteTotal.toLocaleString()} AliExpress products (live API total)`:"keys paste karne par live hoga"},
-   {name:"Payments",type:"payments",status:"online",detail:"1× Cash on Delivery · 1× Bank transfer"},
+   {name:"Payments",type:"payments",status:"online",detail:"Card (Stripe) · Bank transfer · prepaid only"},
    {name:"GitHub",type:"code",status:"online",detail:"mb2638512-a11y/acommerce (Museshop code)"},
   ],
   charts:{
    productsBySource:Object.entries(catalog.products.reduce((a:any,p)=>{a[p.source]=(a[p.source]||0)+1;return a;},{})).map(([label,value])=>({label,value})),
    ordersByStatus:Object.entries(db.orders.reduce((a:any,o)=>{a[o.status]=(a[o.status]||0)+1;return a;},{})).map(([label,value])=>({label,value})),
-   ordersByPayment:Object.entries(db.orders.reduce((a:any,o)=>{a[o.payment==="cod"?"Cash on Delivery":"Bank transfer"]=(a[o.payment==="cod"?"Cash on Delivery":"Bank transfer"]||0)+1;return a;},{})).map(([label,value])=>({label,value})),
+   ordersByPayment:Object.entries(orders.reduce((a:any,o:any)=>{const k=o.payment==="card"?"Card":o.payment==="cod"?"Cash on Delivery (old)":"Bank transfer";a[k]=(a[k]||0)+1;return a;},{})).map(([label,value])=>({label,value})),
    topCategories:Object.entries(catalog.products.reduce((a:any,p)=>{a[p.category]=(a[p.category]||0)+1;return a;},{})).map(([label,value])=>({label,value})).sort((a:any,b:any)=>b.value-a.value).slice(0,8),
   }});
 }
@@ -77,9 +77,8 @@ export async function POST(req:Request){
    if(!o) return NextResponse.json({error:"Order not found"},{status:404});
    if(o.supplierOrderId) return NextResponse.json({error:"Supplier order already placed",supplierOrderId:o.supplierOrderId},{status:409});
    if(o.status!=="confirmed") return NextResponse.json({error:"Order pehle confirmed karein, phir supplier order place hoga"},{status:400});
-   const r=await createSupplierOrder(o);
+   const r=await placeSupplierOrder(o);
    if(!r.supplierOrderId) return NextResponse.json({error:r.error||"Supplier order failed"},{status:502});
-   await updateOrder(o.id,{supplierOrderId:r.supplierOrderId,status:"processing"});
    return NextResponse.json({ok:true,supplierOrderId:r.supplierOrderId}); }
  if(b.action==="syncTracking"){
    const o=await getOrder(String(b.id||""));

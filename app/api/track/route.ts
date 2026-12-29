@@ -6,5 +6,5 @@ export async function GET(req:Request){
   const o=await getOrder(id);
   if(!o) return NextResponse.json({error:"Order not found"},{status:404});
   return NextResponse.json({order:{id:o.id,items:o.items.map(i=>({name:i.name,qty:i.qty,priceCents:i.priceCents})),
-    totalCents:o.totalCents,payment:o.payment,status:o.status,country:o.country||"PK",trackingNumber:o.trackingNumber||null,trackingStatus:o.trackingStatus||null,createdAt:o.createdAt}});
+    totalCents:o.totalCents,payment:o.payment,status:o.status,paid:!!o.paidAt,paidAt:o.paidAt||null,country:o.country||"PK",trackingNumber:o.trackingNumber||null,trackingStatus:o.trackingStatus||null,createdAt:o.createdAt}});
 }

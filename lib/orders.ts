@@ -19,6 +19,10 @@ async function getD1(): Promise<D1 | null> {
         phone TEXT NOT NULL, address TEXT NOT NULL, city TEXT, country TEXT,
         coupon TEXT, supplier_order_id TEXT, tracking_number TEXT,
         tracking_status TEXT, freight_cents INTEGER, created_at TEXT NOT NULL)`).run();
+      // Migration-safe: purani table mein naye columns add (already hon to ignore).
+      for (const col of ["paid_at TEXT", "admin_note TEXT"]) {
+        try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
+      }
       return db as D1;
     } catch { return null; }
   })();
@@ -32,20 +36,23 @@ const rowToOrder = (r: any): Order => ({
   coupon: r.coupon || undefined, supplierOrderId: r.supplier_order_id || undefined,
   trackingNumber: r.tracking_number || undefined,
   trackingStatus: r.tracking_status || undefined,
-  freightCents: r.freight_cents ?? undefined, createdAt: r.created_at,
+  freightCents: r.freight_cents ?? undefined,
+  paidAt: r.paid_at || undefined, adminNote: r.admin_note || undefined,
+  createdAt: r.created_at,
 });
 
 export async function saveOrder(order: Order): Promise<"d1" | "file"> {
   const db = await getD1();
   if (db) {
     try {
-      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,supplier_order_id,tracking_number,tracking_status,freight_cents,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(order.id, JSON.stringify(order.items), order.totalCents, order.payment,
           order.status, order.name, order.phone, order.address, order.city,
           order.country || "PK", order.coupon || null, order.supplierOrderId || null,
           order.trackingNumber || null, order.trackingStatus || null,
-          order.freightCents ?? null, order.createdAt).run();
+          order.freightCents ?? null, order.paidAt || null, order.adminNote || null,
+          order.createdAt).run();
       return "d1";
     } catch { /* D1 fail ho to file fallback, order gum nahi hona chahiye */ }
   }
@@ -79,7 +86,7 @@ export async function getOrder(id: string): Promise<Order | null> {
 const COLUMNS: Record<string, string> = {
   status: "status", supplierOrderId: "supplier_order_id",
   trackingNumber: "tracking_number", trackingStatus: "tracking_status",
-  freightCents: "freight_cents",
+  freightCents: "freight_cents", paidAt: "paid_at", adminNote: "admin_note",
 };
 export async function updateOrder(id: string, patch: Partial<Order>): Promise<boolean> {
   const entries = Object.entries(patch).filter(([k]) => COLUMNS[k]);

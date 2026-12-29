@@ -20,7 +20,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     {[["PK","Pakistan"],["US","United States"],["GB","United Kingdom"],["AE","UAE"],["SA","Saudi Arabia"],["CA","Canada"],["AU","Australia"],["DE","Germany"],["FR","France"],["IN","India"],["BD","Bangladesh"],["TR","Türkiye"]].map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select></label>
   <p className="text-zinc-600">{ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Estimated delivery: 10–25 days"} · <b className="text-emerald-600">Free delivery</b></p>
-  <p className="text-zinc-500">Cash on Delivery available — pay in cash when your order arrives. Bank transfer also accepted. Track your order anytime with your Order ID.</p>
+  <p className="text-zinc-500">Secure card payment and bank transfer accepted — all orders are prepaid. Track your order anytime with your Order ID.</p>
  </div></div></div>
   <section className="mt-6 bg-white rounded-3xl border p-5"><h2 className="font-black text-lg">Reviews</h2>
   {reviews.length===0?<p className="text-sm text-zinc-500 mt-2">No reviews yet. Be the first.</p>:reviews.map((r,i)=><div key={i} className="border-t py-3"><p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span></p><p className="text-sm text-zinc-600">{r.text}</p></div>)}

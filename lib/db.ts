@@ -34,7 +34,7 @@ function writePrivate(file:string, data:unknown){
 }
 export function writeDB(db:DBShape){ try{ writePrivate(DB, clean(db)); }catch{ /* Cloudflare Workers: no persistent fs — orders/settings need D1/KV; never crash checkout */ } }
 export function publicProduct(p:Product){ const {costCents,externalId,source,...rest}=p; return rest; }
-export type SupplierKeys = Record<string,{apiKey?:string;appKey?:string;appSecret?:string;accessToken?:string;trackingId?:string;markupPercent?:number;autoPush?:boolean}>;
+export type SupplierKeys = Record<string,{apiKey?:string;appKey?:string;appSecret?:string;accessToken?:string;refreshToken?:string;trackingId?:string;markupPercent?:number;autoPush?:boolean}>;
 export function readKeys(): SupplierKeys {
   let file:SupplierKeys={};
   try { const k=JSON.parse(fs.readFileSync(KEYS,"utf8")); if(k && typeof k==="object" && !Array.isArray(k)) file=k; } catch {}
@@ -44,7 +44,7 @@ export function readKeys(): SupplierKeys {
   const e=process.env; const env:SupplierKeys={};
   if(e.ALIEXPRESS_APP_KEY||e.ALIEXPRESS_APP_SECRET) env.aliexpress={
     appKey:e.ALIEXPRESS_APP_KEY, appSecret:e.ALIEXPRESS_APP_SECRET,
-    accessToken:e.ALIEXPRESS_ACCESS_TOKEN, trackingId:e.ALIEXPRESS_TRACKING_ID};
+    accessToken:e.ALIEXPRESS_ACCESS_TOKEN, refreshToken:e.ALIEXPRESS_REFRESH_TOKEN, trackingId:e.ALIEXPRESS_TRACKING_ID};
   const out:SupplierKeys={...file};
   for(const s of Object.keys(env)) out[s]={...(file[s]||{}),...env[s],markupPercent:25};
   return out;

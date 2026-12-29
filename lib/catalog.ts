@@ -45,13 +45,26 @@ function pricer(){
     return { costCents, priceCents, compareAtCents:priceCents>0?Math.round(priceCents*1.25):0 }; };
 }
 const moneyCents=(v:any)=>{ const n=parseFloat(String(v??"").replace(/[^0-9.]/g,"")); return Number.isFinite(n)?Math.round(n*100):0; };
+// Halal filter (Boss ka rule): haram/ghalat products kabhi store mein nahi aayenge.
+const HARAM_TERMS = [
+  "alcohol","wine","beer","whisky","whiskey","vodka","liquor","champagne","tequila","gin bottle","rum bottle",
+  "pork","bacon","ham sausage","lard",
+  "gambling","casino","poker chips","lottery","betting","slot machine","roulette",
+  "sex toy","vibrator","dildo","erotic","porn","adult toy","masturbat","bdsm","fetish",
+  "cannabis","marijuana","hashish","cocaine","heroin","vape","e-cigarette","nicotine","cigarette","tobacco","hookah","shisha",
+  "tarot","astrology","fortune telling","ouija","horoscope",
+  "counterfeit","replica watch","fake brand",
+];
+const haramRe = new RegExp(`\\b(${HARAM_TERMS.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")})\\b`,"i");
+export function isHaramText(text:string){ return haramRe.test(String(text||"")); }
 function aliRow(p:any, category="AliExpress"):Product{
   const price=pricer();
-  const id=String(p.product_id);
-  return { id:`aliexpress-${id}`, name:p.product_title||"AliExpress product",
-    description:p.product_title||"AliExpress product", category,
-    ...price(moneyCents(p.sale_price)), stock:99, sku:`ALI-${id}`,
-    imageUrl:p.product_main_image_url||"", rating:parseFloat(p.evaluate_rate)||4.5,
+  const id=String(p.itemId??p.product_id??"");
+  const title=p.title||p.product_title||"AliExpress product";
+  return { id:`aliexpress-${id}`, name:title,
+    description:title, category:p.itemTopCategoryName||category,
+    ...price(moneyCents(p.targetSalePrice??p.salePrice??p.sale_price)), stock:99, sku:`ALI-${id}`,
+    imageUrl:p.itemMainPic||p.product_main_image_url||"", rating:parseFloat(p.score??p.evaluate_rate)||4.5,
     source:"aliexpress", externalId:id, active:true };
 }
 function aliSign(params:Record<string,string>,secret:string){
@@ -63,9 +76,7 @@ async function aliCall(method:string, extra:Record<string,string>){
   if(!k.appKey||!k.appSecret) return null;
   const params:Record<string,string>={method,app_key:k.appKey,
     timestamp:new Date().toISOString().slice(0,19).replace("T"," "),format:"json",v:"2.0",sign_method:"md5",
-    target_currency:"USD",target_language:"EN",ship_to_country:"PK",
-    fields:"product_id,product_title,sale_price,original_price,product_main_image_url,evaluate_rate,lastest_volume",
-    ...(k.trackingId?{tracking_id:k.trackingId}:{}),...(k.accessToken?{session:k.accessToken}:{}),...extra};
+    ...(k.accessToken?{session:k.accessToken}:{}),...extra};
   params.sign=aliSign(params,k.appSecret);
   return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params));
 }
@@ -81,24 +92,25 @@ export async function searchAliExpress(q:string,page:number,size:number,sort="",
   const hit=pageCache.get(key);
   if(hit && Date.now()-hit.at<PAGE_TTL) return hit.data;
   const feed=!q&&!categoryId&&!fallback;
-  const aliSort:Record<string,string>={deals:"SALE_PRICE_ASC","price-asc":"SALE_PRICE_ASC","price-desc":"SALE_PRICE_DESC",
-    trending:"LAST_VOLUME_DESC",rating:"EVALUATE_RATE_DESC"};
-  const r=await aliCall(feed?"aliexpress.affiliate.hotproduct.query":"aliexpress.affiliate.product.query",{
-    ...(feed?{}:{keywords:(q||"hot products").slice(0,200)}),...(categoryId?{category_ids:categoryId}:{}),
-    ...(!feed&&aliSort[sort]?{sort:aliSort[sort]}:{}),
-    page_no:String(page),page_size:String(Math.min(Math.max(size,1),50))});
-  const result=r?.data?.aliexpress_affiliate_product_query_response?.resp_result?.result
-    ||r?.data?.aliexpress_affiliate_hotproduct_query_response?.resp_result?.result;
+  const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
+    trending:"orders,desc",rating:"evaluation_rate,desc"};
+  const r=await aliCall("aliexpress.ds.text.search",{
+    keyWord:(q||"hot products").slice(0,200),local:"en_US",countryCode:"PK",currency:"USD",
+    ...(aliSort[sort]?{sortBy:aliSort[sort]}:{sortBy:"orders,desc"}),
+    pageIndex:String(page),pageSize:String(Math.min(Math.max(size,1),50))});
+  const wrap=r?.data?.aliexpress_ds_text_search_response||r?.data;
+  const result=wrap?.data||wrap?.result||wrap;
   const err=r?.data?.error_response;
   if((err||!result)&&feed) return searchAliExpress(q,page,size,sort,true,categoryId);
   if(err||!result){
     lastStatus={supplier:"aliexpress",connected:false,products:0,priced:0,
-      error:err?`${err.code||"AliExpress error"}: ${err.msg||""}`.trim():"AliExpress approval/tracking_id chahiye"};
+      error:err?`${err.code||"AliExpress error"}: ${err.msg||""}`.trim():(wrap?.resultMsg||wrap?.result_msg||"AliExpress authorization token chahiye")};
     return {products:[],total:null,status:lastStatus};
   }
-  const list=result.products?.product||[];
-  const products:Product[]=(Array.isArray(list)?list:[]).map((p:any)=>aliRow(p)).filter(p=>p.priceCents>0);
-  const total=result.total_record_count!=null?Number(result.total_record_count):null;
+  const list=result.products?.product||result.products||[];
+  const products:Product[]=(Array.isArray(list)?list:[]).map((p:any)=>aliRow(p))
+    .filter(p=>p.priceCents>0 && !isHaramText(`${p.name} ${p.category}`));
+  const total=(result.totalCount??result.total_record_count)!=null?Number(result.totalCount??result.total_record_count):null;
   lastSyncedAt=new Date().toISOString();
   lastStatus={supplier:"aliexpress",connected:true,products:products.length,priced:products.length,remoteTotal:total,
     detail:`AliExpress live page ${page} — ${products.length} products, total ${total??"?"}`};
@@ -116,9 +128,9 @@ export async function getAliCategories():Promise<{categories:AliCategory[];total
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret)
     return {categories:[],total:0,connected:false,error:"AliExpress keys not saved — 5,900 categories keys ke baad live aayengi"};
-  const r=await aliCall("aliexpress.affiliate.category.get",{});
-  const root=r?.data?.aliexpress_affiliate_category_get_response?.resp_result?.result
-    ||r?.data?.aliexpress_affiliate_category_get_response?.result||r?.data;
+  const r=await aliCall("aliexpress.ds.category.get",{parent_category_id:"0",language:"en"});
+  const root=r?.data?.aliexpress_ds_category_get_response?.resp_result?.result
+    ||r?.data?.aliexpress_ds_category_get_response?.result||r?.data;
   const found=new Map<string,AliCategory>();
   const walk=(v:any)=>{
     if(!v||typeof v!=="object") return;
@@ -129,7 +141,7 @@ export async function getAliCategories():Promise<{categories:AliCategory[];total
     Object.values(v).forEach(walk);
   };
   walk(root);
-  const categories=[...found.values()];
+  const categories=[...found.values()].filter(c=>!isHaramText(c.name));
   if(!categories.length){
     const err=r?.data?.error_response;
     return {categories:[],total:0,connected:false,
@@ -177,10 +189,16 @@ export async function getLiveProduct(id:string){
     // Cache miss (doosra Worker isolate): AliExpress product-detail API try.
     const pid=id.slice("aliexpress-".length).replace(/[^0-9]/g,"");
     if(pid){
-      const r=await aliCall("aliexpress.affiliate.productdetail.get",{product_ids:pid});
-      const list=r?.data?.aliexpress_affiliate_productdetail_get_response?.resp_result?.result?.products?.product||[];
-      const found=(Array.isArray(list)?list:[]).map((p:any)=>aliRow(p)).find(p=>p.priceCents>0);
-      if(found) product=found;
+      const r=await aliCall("aliexpress.ds.product.get",{product_id:pid,ship_to_country:"PK",target_currency:"USD",target_language:"en"});
+      const res=r?.data?.aliexpress_ds_product_get_response?.result||r?.data?.result;
+      const base=res?.ae_item_base_info_dto; const skus=res?.ae_item_sku_info_dtos||[];
+      const prices=skus.map((x:any)=>moneyCents(x.offer_sale_price??x.sku_price)).filter((x:number)=>x>0);
+      const img=String(res?.ae_multimedia_info_dto?.image_urls||base?.image_urls||"").split(/[;,]/)[0]||"";
+      const found=base?aliRow({itemId:base.product_id||pid,title:base.subject,
+        targetSalePrice:prices.length?Math.min(...prices)/100:0,itemMainPic:img,
+        score:base.avg_evaluation_rating}):null;
+      const okFound=found&&found.priceCents>0&&!isHaramText(`${found.name} ${found.category}`)?found:null;
+      if(okFound) product=okFound;
     }
   }
   if(!product){

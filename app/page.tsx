@@ -1,84 +1,324 @@
-"use client"; import { useEffect, useMemo, useState } from "react"; import Link from "next/link"; import { motion } from "motion/react";
-import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch } from "lucide-react";
+"use client"; import { useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link";
+import { motion } from "motion/react";
+import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
+ ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
+ Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
+
+const disc=(p:any)=>p.compareAtCents>p.priceCents?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
+const catIcon=(n:string)=>{ const s=n.toLowerCase();
+ if(/phone|electronic|computer|gadget/.test(s))return Smartphone;
+ if(/fashion|cloth|apparel|shoe|bag/.test(s))return Shirt;
+ if(/home|garden|kitchen|furniture/.test(s))return HomeIcon;
+ if(/beauty|health/.test(s))return HeartPulse;
+ if(/sport|outdoor/.test(s))return Dumbbell;
+ if(/toy|baby|kid/.test(s))return Baby;
+ if(/auto|car/.test(s))return Car;
+ if(/jewel|watch/.test(s))return Gem;
+ return ShoppingBag; };
+
+function Card({p,i}:{p:any;i:number}){
+ const {add,wish,toggleWish}=useStore(); const d=disc(p);
+ return <motion.article initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:Math.min(i*0.02,0.4)}}
+  className="bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
+  <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
+   <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full h-auto object-cover"/>
+   {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
+   <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span></Link>
+  <div className="p-3">
+   <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2">{p.name}</Link>
+   <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold"><Star size={12} fill="currentColor"/>{p.rating}
+    <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></p>
+   <div className="mt-1 flex items-baseline gap-1.5 flex-wrap"><span className="text-base font-black text-rose-600">{money(p.priceCents)}</span>
+    {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
+   <div className="mt-2 flex gap-1.5">
+    <Button size="sm" className="flex-1 h-8 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
+    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="h-8 w-8 grid place-items-center rounded-full border border-violet-100">
+     <Heart size={15} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button>
+   </div></div></motion.article>;
+}
+
 export default function Home(){
- const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true); const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(48); const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
+ const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
+ const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(48);
+ const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
- const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(""); const [catId,setCatId]=useState(""); const [catQ,setCatQ]=useState(""); const [catList,setCatList]=useState<any[]>([]); const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [minRating,setMinRating]=useState(0); const [open,setOpen]=useState(false); const [email,setEmail]=useState(""); const [msg,setMsg]=useState("");
- const {add,wish,toggleWish}=useStore();
- useEffect(()=>{ const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${sort}&maxPrice=${max}&minRating=${minRating}&limit=48&offset=0`).then(r=>r.json()).then(d=>{setProducts(d.products||[]);setNextOffset(d.nextOffset??48);setHasMore(!!d.hasMore);setCats(d.categories||[]);setLoading(false);}).catch(()=>setLoading(false)); },250); return ()=>clearTimeout(t); },[q,cat,catId,sort,max,minRating,refreshTick]);
- useEffect(()=>{ try{setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"))}catch{} },[]);
+ const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(""); const [catId,setCatId]=useState("");
+ const [catQ,setCatQ]=useState(""); const [catList,setCatList]=useState<any[]>([]);
+ const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
+ const [minRating,setMinRating]=useState(0); const [open,setOpen]=useState(false);
+ const [email,setEmail]=useState(""); const [msg,setMsg]=useState("");
+ const [home,setHome]=useState<any>(null); const [banner,setBanner]=useState(0);
+ const [collected,setCollected]=useState(""); const [viewed,setViewed]=useState<any[]>([]);
+ const [countdown,setCountdown]=useState("");
+ const searching=!!(q.trim()||cat||catId);
+ const feedParams=feed==="mega"?"&minDiscount=1":"";
+ const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":"featured";
+ useEffect(()=>{ const t=setTimeout(()=>{ setLoading(true);
+   fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${!searching&&feed==="fast"?Math.max(minRating,4.5):minRating}&limit=48&offset=0${searching?"":feedParams}`)
+   .then(r=>r.json()).then(d=>{setProducts(d.products||[]);setNextOffset(d.nextOffset??48);setHasMore(!!d.hasMore);setCats(d.categories||[]);setLoading(false);})
+   .catch(()=>setLoading(false)); },250); return ()=>clearTimeout(t); },
+  [q,cat,catId,effSort,max,minP,minRating,refreshTick,feed]); // eslint-disable-line
+ useEffect(()=>{ fetch("/api/home").then(r=>r.json()).then(setHome).catch(()=>{});
+  try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
+       setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
+       setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
  useEffect(()=>{ const tick=()=>{ if(!document.hidden) setRefreshTick(v=>v+1); };
   const id=setInterval(tick,60_000);
   const onVis=()=>{ if(!document.hidden) setRefreshTick(v=>v+1); };
   document.addEventListener("visibilitychange",onVis);
   return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",onVis);}; },[]);
  useEffect(()=>{ if(q.trim().length<2){setSuggest([]);return;}
-  const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`).then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },180);
+  const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`)
+   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },180);
   return ()=>clearTimeout(t); },[q]);
+ const banners=home?.banners||[];
+ useEffect(()=>{ if(banners.length<2)return;
+  const id=setInterval(()=>setBanner(b=>(b+1)%banners.length),4000);
+  return ()=>clearInterval(id); },[banners.length]);
+ useEffect(()=>{ const upd=()=>{ const now=new Date(); const end=new Date(now);
+   end.setHours(23,59,59,999); const ms=Math.max(0,end.getTime()-now.getTime());
+   const h=Math.floor(ms/3.6e6),m=Math.floor(ms%3.6e6/6e4),s=Math.floor(ms%6e4/1e3);
+   setCountdown(`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`); };
+  upd(); const id=setInterval(upd,1000); return ()=>clearInterval(id); },[]);
  const saveRecent=(v:string)=>{ const t=v.trim(); if(!t)return;
-  const next=[t,...recent.filter(x=>x.toLowerCase()!==t.toLowerCase())].slice(0,6);
+  const next=[t,...recent.filter(x=>x.toLowerCase()!==t.toLowerCase())].slice(0,8);
   setRecent(next); try{localStorage.setItem("museshop-recent",JSON.stringify(next))}catch{} };
- const pickFeed=(f:string)=>{ setFeed(f); setSort(f==="foryou"?"featured":f); };
- const chips=useMemo(()=>[cat&&`Category: ${cat}`,max&&`Under $${max}`,minRating&&`${minRating}★ & up`,sort!=="featured"&&`Sort: ${sort}`].filter(Boolean),[cat,max,minRating,sort]);
+ const pickCat=(name:string,id="")=>{ setCat(name); setCatId(id); setQ("");
+  document.getElementById("feed")?.scrollIntoView({behavior:"smooth"}); };
+ const collect=(code:string)=>{ setCollected(code);
+  try{localStorage.setItem("ms-coupon",code); navigator.clipboard?.writeText(code);}catch{} };
+ const chips=useMemo(()=>[cat&&`Category: ${cat}`,max&&`Under $${max}`,minP&&`Over $${minP}`,
+  minRating&&`${minRating}★ & up`].filter(Boolean),[cat,max,minP,minRating]);
+ const shortcuts=[
+  {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",go:()=>document.getElementById("flash")?.scrollIntoView({behavior:"smooth"})},
+  {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
+  {label:"Vouchers",icon:TicketPercent,cls:"bg-amber-50 text-amber-600",go:()=>document.getElementById("vouchers")?.scrollIntoView({behavior:"smooth"})},
+  {label:"Categories",icon:LayoutGrid,cls:"bg-violet-50 text-violet-600",go:()=>document.getElementById("categories")?.scrollIntoView({behavior:"smooth"})},
+  {label:"Track Order",icon:PackageSearch,cls:"bg-sky-50 text-sky-600",href:"/track"},
+  {label:"Wishlist",icon:Heart,cls:"bg-pink-50 text-pink-600",href:"/wishlist"},
+ ];
  return <div>
-  <section className="mt-3">
+  {/* Sticky search */}
+  <section className="sticky top-14 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 bg-[#faf9fc]/95 backdrop-blur">
    <div className="flex gap-2">
-    <div className="relative flex-1"><label className="flex items-center gap-2 bg-white rounded-full px-4 h-11 text-zinc-800 border border-violet-100"><Search size={18} className="text-violet-600"/><input value={q} onChange={e=>{setQ(e.target.value);setShowSug(true);}} onFocus={()=>setShowSug(true)} onBlur={()=>setTimeout(()=>setShowSug(false),180)} onKeyDown={e=>{if(e.key==="Enter"){saveRecent(q);setShowSug(false);}}} placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent"/></label>
-    {showSug&&suggest.length>0&&<div className="absolute left-0 right-0 top-12 z-30 bg-white text-zinc-800 rounded-2xl shadow-2xl border border-violet-50 overflow-hidden">
-     {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
-      <img src={p.imageUrl} alt="" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
-      <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
-     <button className="w-full px-3 py-2 text-left text-xs font-bold text-violet-700 hover:bg-violet-50" onClick={()=>{saveRecent(q);setShowSug(false);}}>See all results for “{q}”</button></div>}</div>
-    <button onClick={()=>setOpen(true)} className="h-11 px-4 rounded-full bg-zinc-900 text-white text-sm font-semibold inline-flex items-center gap-2"><SlidersHorizontal size={16}/>Filters{chips.length>0&&<span className="bg-white text-zinc-900 rounded-full px-1.5 text-xs">{chips.length}</span>}</button>
+    <div className="relative flex-1">
+     <label className="flex items-center gap-2 bg-white rounded-full pl-4 pr-1 h-11 border-2 border-violet-500/70">
+      <Search size={18} className="text-violet-600 shrink-0"/>
+      <input value={q} onChange={e=>{setQ(e.target.value);setShowSug(true);}}
+       onFocus={()=>setShowSug(true)} onBlur={()=>setTimeout(()=>setShowSug(false),200)}
+       onKeyDown={e=>{if(e.key==="Enter"){saveRecent(q);setShowSug(false);}}}
+       placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent min-w-0"/>
+      <button onClick={()=>{saveRecent(q);setShowSug(false);}}
+       className="grad text-white text-sm font-black rounded-full h-9 px-4 shrink-0">Search</button></label>
+     {showSug&&<div className="absolute left-0 right-0 top-12 z-30 bg-white rounded-2xl shadow-2xl border border-violet-50 overflow-hidden">
+      {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
+       <img src={p.imageUrl} alt="" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
+       <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
+      {q.trim().length>=2&&<button className="w-full px-3 py-2 text-left text-xs font-bold text-violet-700 hover:bg-violet-50"
+       onClick={()=>{saveRecent(q);setShowSug(false);}}>See all results for “{q}”</button>}
+      {q.trim().length<2&&<div className="p-3">
+       {recent.length>0&&<><p className="text-xs font-black text-zinc-500 flex items-center gap-1"><Clock size={12}/>Search history</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">{recent.map(t=>
+         <button key={t} onClick={()=>{setQ(t);setShowSug(false);}} className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold">{t}</button>)}</div></>}
+       <p className="mt-3 text-xs font-black text-zinc-500 flex items-center gap-1"><TrendingUp size={12}/>Trending searches</p>
+       <div className="mt-2 flex flex-wrap gap-1.5">{["hoodie","t-shirt","mug","watch","bag","phone","earbuds","shoes"].map(t=>
+        <button key={t} onClick={()=>{setQ(t);saveRecent(t);setShowSug(false);}} className="rounded-full border border-violet-100 px-3 py-1 text-xs font-semibold">{t}</button>)}</div>
+      </div>}
+     </div>}
+    </div>
+    <button onClick={()=>setOpen(true)} aria-label="Filters"
+     className="h-11 w-11 sm:w-auto sm:px-4 rounded-full bg-zinc-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0">
+     <SlidersHorizontal size={16}/><span className="hidden sm:inline">Filters</span>
+     {chips.length>0&&<span className="bg-white text-zinc-900 rounded-full px-1.5 text-xs">{chips.length}</span>}</button>
    </div>
-  <div className="mt-3 flex flex-wrap items-center gap-2 text-xs"><span className="inline-flex items-center gap-1 font-bold"><TrendingUp size={13}/>Trending:</span>
-    {["hoodie","t-shirt","mug","watch","bag","phone"].map(t=><button key={t} onClick={()=>{setQ(t);saveRecent(t);}} className="rounded-full bg-white border border-violet-100 hover:bg-violet-50 px-3 py-1 font-semibold">{t}</button>)}
-    {recent.map(t=><button key={t} onClick={()=>setQ(t)} className="rounded-full bg-violet-50 px-3 py-1 inline-flex items-center gap-1"><Clock size={11}/>{t}</button>)}</div>
   </section>
-  <div className="mt-5 flex items-center gap-2 overflow-x-auto no-scrollbar">
-   {[["foryou","For You"],["trending","Trending Now"],["deals","Deals"]].map(([f,label])=>
-   <button key={f} onClick={()=>pickFeed(f)} className={`shrink-0 rounded-full px-4 h-10 text-sm font-black border inline-flex items-center gap-1.5 ${feed===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>
-   {f==="trending"&&<Flame size={15} className="text-rose-500"/>}{f==="deals"&&<BadgePercent size={15} className="text-emerald-600"/>}{label}</button>)}</div>
-  {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">{chips.map((c:any)=><span key={c} className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold">{c}</span>)}<button className="text-xs underline" onClick={()=>{setCat("");setCatId("");setMax(0);setMinRating(0);setSort("featured");}}>Clear all</button></div>}
-  <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar pb-1">{["",...cats].map(c=><button key={c||"all"} onClick={()=>{setCat(c);setCatId("");}} className={`shrink-0 rounded-full px-4 h-9 text-sm font-semibold border ${cat===c?"grad text-white border-transparent":"bg-white border-violet-100"}`}>{c||"All"}</button>)}</div>
-  <section className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
-   {products.map((p,i)=><motion.article key={p.id} initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:Math.min(i*0.02,0.4)}} className="bg-white rounded-3xl border border-violet-50 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition overflow-hidden">
-    <Link href={`/product/${p.id}`} className="relative block aspect-square bg-zinc-50"><img src={p.imageUrl} alt={p.name} loading="lazy" className="absolute inset-0 w-full h-full object-cover"/>
-    {p.compareAtCents>p.priceCents&&<span className="absolute top-2 left-2 grad text-white text-[11px] font-bold rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span>}</Link>
-    <div className="p-3 sm:p-4"><p className="text-[11px] uppercase tracking-wide text-violet-600 font-bold">{p.category}</p>
-    <Link href={`/product/${p.id}`} className="font-semibold text-sm leading-snug line-clamp-2 min-h-10">{p.name}</Link>
-    <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold"><Star size={13} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></p>
-    <div className="mt-2 flex items-baseline gap-2"><span className="text-lg font-black">{money(p.priceCents)}</span>{p.compareAtCents>p.priceCents&&<s className="text-xs text-zinc-400">{money(p.compareAtCents)}</s>}</div>
-    <div className="mt-3 flex gap-2"><Button size="sm" className="flex-1" onClick={()=>add(p,1,true)}><ShoppingCart size={14}/>Add</Button>
-    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="h-8 w-9 grid place-items-center rounded-full border border-violet-100"><Heart size={16} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button></div></div>
-   </motion.article>)}
+
+  {!searching&&<>
+  {/* Sale banner carousel — asal deals se */}
+  {banners.length>0&&<section className="mt-2 relative rounded-3xl overflow-hidden h-36 sm:h-48 bg-zinc-900">
+   {banners.map((b:any,i:number)=><button key={i} onClick={()=>pickCat(b.category)}
+    className={`absolute inset-0 text-left transition-opacity duration-700 ${i===banner?"opacity-100":"opacity-0 pointer-events-none"}`}>
+    <img src={b.imageUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-70"/>
+    <span className="absolute inset-0 bg-gradient-to-r from-violet-900/85 via-violet-900/40 to-transparent"/>
+    <span className="relative block p-5 sm:p-7 text-white">
+     <span className="text-[11px] font-black tracking-widest uppercase bg-rose-600 rounded-md px-2 py-0.5">Sale</span>
+     <span className="block mt-2 text-xl sm:text-3xl font-black line-clamp-1">{b.title}</span>
+     {b.discount>0&&<span className="block mt-1 text-sm font-bold">Up to {b.discount}% off · Free delivery</span>}
+     <span className="mt-2 inline-flex items-center gap-1 text-xs font-black underline">Shop now <ChevronRight size={13}/></span>
+    </span></button>)}
+   <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
+    {banners.map((_:any,i:number)=><button key={i} aria-label={`Banner ${i+1}`} onClick={()=>setBanner(i)}
+     className={`h-1.5 rounded-full transition-all ${i===banner?"w-5 bg-white":"w-1.5 bg-white/50"}`}/>)}</div>
+  </section>}
+
+  {/* Service strip */}
+  <section className="mt-3 bg-white rounded-2xl border border-violet-50 grid grid-cols-3 divide-x divide-violet-50 text-center">
+   {[[ShieldCheck,"Safe Payment"],[Truck,"Free Delivery"],[RotateCcw,"Easy Refund"]].map(([Icon,label]:any)=>
+    <div key={label} className="py-2.5 flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-black">
+     <Icon size={15} className="text-violet-600"/>{label}</div>)}
   </section>
-  {hasMore&&<div className="mt-8 text-center"><Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{setLoadingMore(true); const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${sort}&maxPrice=${max}&minRating=${minRating}&limit=48&offset=${nextOffset}&categoryId=${catId}`)).json(); setProducts(p=>{const ids=new Set(p.map((x:any)=>x.id)); return [...p,...(d.products||[]).filter((x:any)=>!ids.has(x.id))];}); setNextOffset(d.nextOffset??nextOffset+48); setHasMore(!!d.hasMore); setLoadingMore(false);}}>{loadingMore?"Loading…":"Load more"}</Button></div>}
-  {loading&&products.length===0&&<div className="mt-2 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
-   {Array.from({length:8}).map((_,i)=><div key={i} className="bg-white rounded-3xl border border-violet-50 overflow-hidden animate-pulse">
-    <div className="aspect-square bg-zinc-100"/><div className="p-4 space-y-2"><div className="h-3 w-1/3 bg-zinc-100 rounded"/><div className="h-4 w-full bg-zinc-100 rounded"/><div className="h-4 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
+
+  {/* Icon shortcuts */}
+  <section className="mt-4 grid grid-cols-6 gap-1 sm:gap-2">
+   {shortcuts.map(s=>{ const Icon=s.icon; const inner=<>
+     <span className={`mx-auto w-11 h-11 sm:w-13 sm:h-13 rounded-2xl grid place-items-center ${s.cls}`}><Icon size={21}/></span>
+     <span className="block mt-1 text-[10px] sm:text-xs font-bold leading-tight">{s.label}</span></>;
+    return s.href?<Link key={s.label} href={s.href} className="text-center">{inner}</Link>
+     :<button key={s.label} onClick={s.go} className="text-center">{inner}</button>; })}
+  </section>
+
+  {/* Vouchers — asal coupons hon tabhi */}
+  {(home?.coupons||[]).length>0&&<section id="vouchers" className="mt-5 scroll-mt-32">
+   <h2 className="font-black text-base flex items-center gap-1.5"><TicketPercent size={18} className="text-amber-600"/>Vouchers for you</h2>
+   <div className="mt-2 flex gap-2 overflow-x-auto no-scrollbar pb-1">
+    {home.coupons.map((c:any)=><div key={c.code}
+     className="shrink-0 w-56 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-3 flex items-center gap-3">
+     <div className="flex-1 min-w-0"><p className="font-black text-rose-600">{c.percent}% OFF</p>
+      <p className="text-xs font-bold tracking-wide truncate">{c.code}</p>
+      <p className="text-[11px] text-zinc-500">Apply at checkout</p></div>
+     <button onClick={()=>collect(c.code)}
+      className={`rounded-full px-3 h-8 text-xs font-black shrink-0 ${collected===c.code?"bg-emerald-600 text-white":"grad text-white"}`}>
+      {collected===c.code?<span className="inline-flex items-center gap-1"><Check size={13}/>Collected</span>:"Collect"}</button>
+    </div>)}
+   </div></section>}
+
+  {/* Flash sale — asal discount wale products */}
+  {(home?.flash||[]).length>0&&<section id="flash" className="mt-5 bg-white rounded-3xl border border-rose-100 p-3 sm:p-4 scroll-mt-32">
+   <div className="flex items-center gap-2 flex-wrap">
+    <h2 className="font-black text-base flex items-center gap-1.5"><Zap size={18} className="text-rose-600" fill="currentColor"/>Flash Sale</h2>
+    <span className="text-xs font-bold text-zinc-500">Ends in</span>
+    <span className="bg-zinc-900 text-white text-xs font-black rounded-md px-2 py-0.5 tabular-nums">{countdown}</span>
+    <button onClick={()=>{setFeed("mega");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}}
+     className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></button>
+   </div>
+   <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+    {home.flash.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
+     <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
+      <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full aspect-square object-cover"/>
+      <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
+     <span className="block mt-1.5 text-sm font-black text-rose-600">{money(p.priceCents)}
+      <s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.compareAtCents)}</s></span>
+     <span className="flex items-center gap-1 text-[11px] text-amber-500 font-bold">
+      <Star size={11} fill="currentColor"/>{p.rating}
+      <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></span>
+    </Link>)}
+   </div></section>}
+
+  {/* Categories grid */}
+  <section id="categories" className="mt-5 scroll-mt-32">
+   <h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
+   <div className="mt-2 grid grid-cols-4 sm:grid-cols-8 gap-2">
+    {(home?.categories?.length?home.categories.map((c:any)=>c.name):cats).slice(0,16).map((name:string)=>{
+     const Icon=catIcon(name);
+     return <button key={name} onClick={()=>pickCat(name)}
+      className="bg-white rounded-2xl border border-violet-50 py-3 px-1 text-center hover:border-violet-200 transition">
+      <span className="mx-auto w-10 h-10 rounded-full bg-violet-50 text-violet-600 grid place-items-center"><Icon size={19}/></span>
+      <span className="block mt-1.5 text-[10px] sm:text-[11px] font-bold leading-tight line-clamp-2">{name}</span>
+     </button>; })}
+   </div></section>
+
+  {/* Recently viewed */}
+  {viewed.length>0&&<section className="mt-5">
+   <h2 className="font-black text-base flex items-center gap-1.5"><Clock size={17} className="text-violet-600"/>Recently viewed</h2>
+   <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+    {viewed.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-28">
+     <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
+     <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}</span></Link>)}
+   </div></section>}
+  </>}
+
+  {/* Feed tabs / search sort tabs */}
+  <div id="feed" className="mt-6 scroll-mt-32 flex items-center gap-2 overflow-x-auto no-scrollbar">
+   {searching
+    ?[["featured","Best Match"],["trending","Top Sales"],["price-asc","Price: Low"],["price-desc","Price: High"],["rating","Top Rated"]].map(([f,label])=>
+     <button key={f} onClick={()=>setSort(f)}
+      className={`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${sort===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>{label}</button>)
+    :[["foryou","For You",Sparkles],["mega","Mega Deals",BadgePercent],["fast","Fast Delivery",Truck],["top","Top Rated",Star]].map(([f,label,Icon]:any)=>
+     <button key={f} onClick={()=>setFeed(f)}
+      className={`shrink-0 rounded-full px-4 h-10 text-sm font-black border inline-flex items-center gap-1.5 ${feed===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>
+      <Icon size={15} className={feed===f?"text-amber-300":"text-rose-500"}/>{label}</button>)}
+  </div>
+  {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
+   {chips.map((c:any)=><span key={c} className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold">{c}</span>)}
+   <button className="text-xs underline" onClick={()=>{setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);}}>Clear all</button></div>}
+
+  {/* Masonry feed */}
+  <section className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5">
+   {products.map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+  </section>
+  {hasMore&&products.length>0&&<div className="mt-6 text-center">
+   <Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{
+    setLoadingMore(true);
+    const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&limit=48&offset=${nextOffset}${searching?"":feedParams}`)).json();
+    setProducts(prev=>{const ids=new Set(prev.map((x:any)=>x.id));
+     return [...prev,...(d.products||[]).filter((x:any)=>!ids.has(x.id))];});
+    setNextOffset(d.nextOffset??nextOffset+48); setHasMore(!!d.hasMore); setLoadingMore(false);}}>
+    {loadingMore?"Loading…":"Load more"}</Button></div>}
+  {loading&&products.length===0&&<div className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading products">
+   {Array.from({length:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
+    <div className={i%2?"aspect-[4/5] bg-zinc-100":"aspect-square bg-zinc-100"}/>
+    <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
+    <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
   </div>}
   {!loading&&products.length===0&&<div className="py-16 text-center">
    <PackageSearch className="mx-auto text-zinc-300" size={48}/>
    <p className="mt-3 font-black text-lg">No products found</p>
    <p className="text-sm text-zinc-500 mt-1">Try a different search or clear your filters.</p>
-   <Button className="mt-4" variant="outline" onClick={()=>{setQ("");setCat("");setCatId("");setMax(0);setMinRating(0);setSort("featured");}}>Clear search & filters</Button></div>}
-  <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8"><h2 className="text-xl font-black">Get offers first</h2><p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
-   <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault(); const r=await fetch("/api/newsletter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})}); setMsg(r.ok?"Subscribed. Welcome to Museshop!":"Enter a valid email.");}}>
-   <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" className="flex-1 h-11 rounded-full px-4 text-zinc-900 outline-none text-sm"/><Button type="submit">Join</Button></form>{msg&&<p className="mt-2 text-sm">{msg}</p>}</section>
-  {open&&<div className="fixed inset-0 z-50 bg-black/40" onClick={()=>setOpen(false)}><motion.aside initial={{x:320}} animate={{x:0}} onClick={e=>e.stopPropagation()} className="absolute right-0 top-0 h-full w-[86%] max-w-sm bg-white p-5 overflow-y-auto rounded-l-3xl">
-   <div className="flex items-center justify-between"><h2 className="text-lg font-black">Filters</h2><button onClick={()=>setOpen(false)} aria-label="Close"><X/></button></div>
-   <h3 className="mt-5 font-bold text-sm">Category</h3><div className="mt-2 flex flex-wrap gap-2">{["",...cats].map(c=><button key={c||"all"} onClick={()=>{setCat(c);setCatId("");}} className={`rounded-full px-3 h-8 text-xs font-semibold border ${cat===c&&!catId?"grad text-white border-transparent":"border-violet-100"}`}>{c||"All"}</button>)}</div>
-   <input value={catQ} onChange={async e=>{const v=e.target.value; setCatQ(v); const d=await (await fetch(`/api/categories?q=${encodeURIComponent(v)}&limit=50`)).json().catch(()=>({})); setCatList(d.categories||[]);}} placeholder="Search all categories…" className="mt-3 w-full h-10 rounded-xl border px-3 text-sm"/>
-   {catList.length>0&&<div className="mt-2 max-h-56 overflow-y-auto grid gap-1">{catList.map((c:any)=><button key={c.id} onClick={()=>{setCat(c.name);setCatId(c.id);setOpen(false);}} className="text-left text-sm rounded-lg px-3 py-2 hover:bg-violet-50 border border-violet-50">{c.name}</button>)}</div>}
-   <h3 className="mt-6 font-bold text-sm">Max price {max?`$${max}`:""}</h3><input type="range" min={0} max={2000} step={10} value={max} onChange={e=>setMax(+e.target.value)} className="w-full accent-violet-600"/>
-   <h3 className="mt-6 font-bold text-sm">Minimum rating</h3>
-   <div className="mt-2 flex gap-2">{[0,4,4.5].map(r=><button key={r} onClick={()=>setMinRating(r)} className={`rounded-full px-3 h-8 text-xs font-semibold border ${minRating===r?"grad text-white border-transparent":"border-violet-100"}`}>{r?`${r}★ & up`:"Any"}</button>)}</div>
-   <h3 className="mt-6 font-bold text-sm">Sort</h3><select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3"><option value="featured">Featured</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="rating">Top rated</option><option value="trending">Most sold</option><option value="deals">Deals first</option></select>
-   <p className="mt-6 text-xs text-zinc-500">Fresh products and categories update automatically throughout the day.</p>
-   <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show products</Button>
-  </motion.aside></div>}
+   <Button className="mt-4" variant="outline" onClick={()=>{setQ("");setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);setSort("featured");setFeed("foryou");}}>Clear search & filters</Button></div>}
+
+  <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
+   <h2 className="text-xl font-black flex items-center gap-2"><Gift size={20}/>Get offers first</h2>
+   <p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
+   <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault();
+    const r=await fetch("/api/newsletter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});
+    setMsg(r.ok?"Subscribed. Welcome to Museshop!":"Enter a valid email.");}}>
+    <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com"
+     className="flex-1 h-11 rounded-full px-4 text-zinc-900 outline-none text-sm min-w-0"/>
+    <Button type="submit">Join</Button></form>{msg&&<p className="mt-2 text-sm">{msg}</p>}</section>
+
+  {/* Filter drawer */}
+  {open&&<div className="fixed inset-0 z-50 bg-black/40" onClick={()=>setOpen(false)}>
+   <motion.aside initial={{x:320}} animate={{x:0}} onClick={e=>e.stopPropagation()}
+    className="absolute right-0 top-0 h-full w-[86%] max-w-sm bg-white p-5 overflow-y-auto rounded-l-3xl">
+    <div className="flex items-center justify-between"><h2 className="text-lg font-black">Filters</h2>
+     <button onClick={()=>setOpen(false)} aria-label="Close"><X/></button></div>
+    <h3 className="mt-5 font-bold text-sm">Category</h3>
+    <div className="mt-2 flex flex-wrap gap-2">{["",...cats].map(c=>
+     <button key={c||"all"} onClick={()=>{setCat(c);setCatId("");}}
+      className={`rounded-full px-3 h-8 text-xs font-semibold border ${cat===c&&!catId?"grad text-white border-transparent":"border-violet-100"}`}>{c||"All"}</button>)}</div>
+    <input value={catQ} onChange={async e=>{const v=e.target.value; setCatQ(v);
+      const d=await (await fetch(`/api/categories?q=${encodeURIComponent(v)}&limit=50`)).json().catch(()=>({}));
+      setCatList(d.categories||[]);}}
+     placeholder="Search all categories…" className="mt-3 w-full h-10 rounded-xl border px-3 text-sm"/>
+    {catList.length>0&&<div className="mt-2 max-h-56 overflow-y-auto grid gap-1">{catList.map((c:any)=>
+     <button key={c.id} onClick={()=>{setCat(c.name);setCatId(c.id);setOpen(false);}}
+      className="text-left text-sm rounded-lg px-3 py-2 hover:bg-violet-50 border border-violet-50">{c.name}</button>)}</div>}
+    <h3 className="mt-6 font-bold text-sm">Price range</h3>
+    <div className="mt-2 flex items-center gap-2">
+     <input type="number" min={0} value={minP||""} placeholder="Min $"
+      onChange={e=>setMinP(Math.max(0,+e.target.value||0))} className="w-full h-10 rounded-xl border px-3 text-sm"/>
+     <span className="text-zinc-400">–</span>
+     <input type="number" min={0} value={max||""} placeholder="Max $"
+      onChange={e=>setMax(Math.max(0,+e.target.value||0))} className="w-full h-10 rounded-xl border px-3 text-sm"/></div>
+    <input type="range" min={0} max={2000} step={10} value={max}
+     onChange={e=>setMax(+e.target.value)} className="w-full accent-violet-600 mt-2"/>
+    <h3 className="mt-6 font-bold text-sm">Minimum rating</h3>
+    <div className="mt-2 flex gap-2">{[0,4,4.5].map(r=>
+     <button key={r} onClick={()=>setMinRating(r)}
+      className={`rounded-full px-3 h-8 text-xs font-semibold border ${minRating===r?"grad text-white border-transparent":"border-violet-100"}`}>{r?`${r}★ & up`:"Any"}</button>)}</div>
+    <h3 className="mt-6 font-bold text-sm">Delivery</h3>
+    <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold text-emerald-600">
+     <Truck size={16}/>Free delivery on every order</p>
+    <h3 className="mt-6 font-bold text-sm">Sort</h3>
+    <select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3">
+     <option value="featured">Best Match</option><option value="trending">Top Sales</option>
+     <option value="discount">Biggest Discount</option>
+     <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
+     <option value="rating">Top rated</option></select>
+    <Button className="mt-6 w-full" size="lg" onClick={()=>setOpen(false)}>Show products</Button>
+   </motion.aside></div>}
  </div>;
 }

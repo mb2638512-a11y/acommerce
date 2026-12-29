@@ -52,8 +52,12 @@ let currentMarkup=25; // admin settings se refresh hota hai (default Boss ka 25%
 async function refreshMarkup(){ try{ currentMarkup=(await getSettings()).markupPercent; }catch{} return currentMarkup; }
 function pricer(){
   const markup=currentMarkup;
-  return (costCents:number)=>{ const priceCents=costCents>0?Math.round(costCents*(1+markup/100)):0;
-    return { costCents, priceCents, compareAtCents:priceCents>0?Math.round(priceCents*1.25):0 }; };
+  return (costCents:number,originalCostCents=0)=>{ const priceCents=costCents>0?Math.round(costCents*(1+markup/100)):0;
+    // Discount sirf asal: supplier original price sale price se zyada ho tabhi
+    // compare-at banta hai, warna koi discount nahi dikhta (fake % kabhi nahi).
+    const compareAtCents=originalCostCents>costCents&&costCents>0
+      ?Math.round(originalCostCents*(1+markup/100)):priceCents;
+    return { costCents, priceCents, compareAtCents }; };
 }
 const moneyCents=(v:any):number=>{
   // Price kabhi number, kabhi "US $1.23", kabhi range "1.00 - 2.00",
@@ -107,7 +111,8 @@ function aliRow(raw:any, category="Museshop"):Product{
     description:title,
     // Public label par supplier ka naam kabhi nahi.
     category:/aliexpress/i.test(rawCategory)?"Museshop":rawCategory,
-    ...price(costCents), stock:99, sku:`MS-${id}`,
+    ...price(costCents,moneyCents(pick(p,["targetOriginalPrice","target_original_price",
+      "originalPrice","original_price","maxPrice","max_price"]))), stock:99, sku:`MS-${id}`,
     imageUrl, rating:Math.round(rating*10)/10,
     ...(sold>0?{soldCount:sold}:{}),
     source:"aliexpress", externalId:id, active:true };
@@ -394,7 +399,7 @@ export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
     profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
 
-export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minRating?:number;limit?:number;offset?:number}){
+export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;limit?:number;offset?:number}){
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
   const sort=opts.sort||"featured"; const max=opts.maxPrice||0;
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
@@ -411,8 +416,12 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const remote=await searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||"");
   const settings=await getSettings().catch(()=>null);
   const minRating=Math.min(5,Math.max(0,opts.minRating||0));
+  const discountOf=(p:Product)=>p.compareAtCents>p.priceCents&&p.compareAtCents>0
+    ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
   let products=remote.products.filter(p=>
     (!max||p.priceCents<=max*100) &&
+    (!(opts.minPrice||0)||p.priceCents>=(opts.minPrice||0)*100) &&
+    (!(opts.minDiscount||0)||discountOf(p)>=(opts.minDiscount||0)) &&
     (!minRating||p.rating>=minRating) &&
     (!settings?.minRating||p.rating>=settings.minRating) &&
     (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents));
@@ -431,7 +440,8 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
       products=[...pinned,...products.filter(p=>!pinnedIds.has(p.id))].slice(0,limit);
     }
   }
-  if(sort==="price-asc"||sort==="deals")products=[...products].sort((a,b)=>a.priceCents-b.priceCents);
+  if(sort==="price-asc")products=[...products].sort((a,b)=>a.priceCents-b.priceCents);
+  if(sort==="deals"||sort==="discount")products=[...products].sort((a,b)=>discountOf(b)-discountOf(a)||a.priceCents-b.priceCents);
   if(sort==="price-desc")products=[...products].sort((a,b)=>b.priceCents-a.priceCents);
   if(sort==="rating"||sort==="trending")products=[...products].sort((a,b)=>b.rating-a.rating);
   const total=remote.total??products.length;

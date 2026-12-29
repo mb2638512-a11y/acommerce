@@ -1,8 +1,14 @@
-"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn } from "lucide-react";
+"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add}=useStore();
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add,wish,toggleWish}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
+ useEffect(()=>{ if(!p?.id)return; try{
+   const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
+   const next=[{id:p.id,name:p.name,priceCents:p.priceCents,compareAtCents:p.compareAtCents,
+     imageUrl:p.imageUrl,rating:p.rating,soldCount:p.soldCount,category:p.category},
+     ...prev.filter((x:any)=>x.id!==p.id)].slice(0,12);
+   localStorage.setItem("ms-recent-viewed",JSON.stringify(next)); }catch{} },[p?.id]);
  useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews)); },[id]);
  if(!p) return notFound
   ?<div className="py-20 text-center"><p className="font-black text-lg">Product not found</p>
@@ -23,7 +29,8 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   <div><p className="text-xs uppercase font-bold text-violet-600">{p.category} · SKU {p.sku}</p><h1 className="mt-1 text-2xl sm:text-3xl font-black">{p.name}</h1>
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
   <p className="mt-3 text-zinc-600 leading-relaxed">{p.description}</p>
-  <div className="mt-4 flex items-baseline gap-3"><span className="text-3xl font-black">{money(priceCents)}</span>{p.compareAtCents>p.priceCents&&<s className="text-zinc-400">{money(p.compareAtCents)}</s>}</div>
+  <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{money(priceCents)}</span>{p.compareAtCents>p.priceCents&&<><s className="text-zinc-400">{money(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span></>}
+  <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="ml-auto h-10 w-10 grid place-items-center rounded-full border border-violet-100"><Heart size={18} className={wish?.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish?.includes(p.id)?"currentColor":"none"}/></button></div>
   {(p.variants||[]).length>1&&<div className="mt-5"><p className="font-bold text-sm mb-2">Choose an option{variant?`: ${variant.label}`:""}</p>
    <div className="flex flex-wrap gap-2">{p.variants.map((v:any,i:number)=>
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
@@ -46,7 +53,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <Link href="/refund-policy" className="inline-flex items-center gap-1.5 underline"><RotateCcw size={15} className="text-violet-600"/>Refund policy</Link>
   </div>
  </div></div></div>
- <div className="fixed bottom-0 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-4 py-3 flex items-center gap-3">
+ <div className="fixed bottom-16 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-4 py-3 flex items-center gap-3">
   <div className="min-w-0"><p className="font-black">{money(priceCents)}</p>
   <p className="text-[11px] text-emerald-600 font-bold">Free delivery</p></div>
   <Button className="flex-1" onClick={()=>add(cartItem,qty,true)}>Add to cart</Button>

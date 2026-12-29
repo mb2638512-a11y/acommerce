@@ -1,6 +1,10 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
 export default function Checkout(){ const {cart,setCart,total,setQty,remove}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:""}); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+ useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
+  if(code){ setF(prev=>({...prev,coupon:code}));
+   fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})
+    .then(r=>r.json()).then(d=>{ if(d.percent)setDisc(d.percent); }).catch(()=>{}); } }catch{} },[]);
  useEffect(()=>{fetch("/api/checkout/methods").then(r=>r.json()).then(d=>{ if(!d.methods)return; setMethods(d.methods);
   setPay(prev=>prev||(d.methods.paypal?"paypal":d.methods.twocheckout?"twocheckout":d.methods.stripe?"card":d.methods.bank?"bank":"")); }).catch(()=>setMethods({bank:true}));},[]);
  const cartKey=cart.map((i:any)=>`${String(i.id).replace(/[^0-9]/g,"")}:${i.qty}`).join(",");

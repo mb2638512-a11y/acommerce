@@ -1,4 +1,4 @@
-"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { money } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
+"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { money, thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
 export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved}=s;
  return <><header className="sticky top-0 z-40 glass border-b border-violet-100"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
  <Link href="/" className="text-xl font-black tracking-tight"><span className="grad-text">Muse</span>shop</Link>
@@ -18,7 +18,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
      <p className="text-sm text-zinc-500 mt-1">Add something you love and it will show up here.</p>
      <Link href="/" onClick={()=>setCartOpen(false)}><Button className="mt-4">Continue shopping</Button></Link></div>
    :cart.map((i:any)=><div key={`${i.id}|${i.skuId||""}`} className="flex gap-3 border-b py-3">
-     <img src={i.imageUrl} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover bg-zinc-50"/>
+     <img src={thumb(i.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 rounded-xl object-cover bg-zinc-50"/>
      <div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-2">{i.name}</p>
      {i.variantLabel&&<p className="text-xs text-zinc-500">{i.variantLabel}</p>}
      <div className="mt-1 flex items-center gap-2">
@@ -33,7 +33,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
     </div></div>)}
    {saved.length>0&&<div className="mt-4"><h3 className="font-black text-sm">Saved for later</h3>
     {saved.map((i:any)=><div key={`saved|${i.id}|${i.skuId||""}`} className="flex gap-3 border-b py-3 items-center">
-     <img src={i.imageUrl} alt="" loading="lazy" className="w-12 h-12 rounded-xl object-cover bg-zinc-50"/>
+     <img src={thumb(i.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-12 h-12 rounded-xl object-cover bg-zinc-50"/>
      <div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-1">{i.name}</p>
       <b className="text-sm">{money(i.priceCents)}</b></div>
      <button onClick={()=>moveToCart?.(i)} className="text-xs font-black text-violet-700 underline">Move to cart</button>

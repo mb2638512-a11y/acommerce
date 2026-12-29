@@ -30,5 +30,5 @@ export async function GET(req:Request){
   });
   return NextResponse.json({...result,products:result.products.map(publicProduct),
     live:true,storageProducts:0},
-    {headers:{"Cache-Control":"public, s-maxage=60, stale-while-revalidate=300"}});
+    {headers:{"Cache-Control":"public, max-age=30, s-maxage=120, stale-while-revalidate=600"}});
 }

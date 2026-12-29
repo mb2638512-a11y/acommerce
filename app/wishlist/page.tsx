@@ -1,7 +1,7 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import Link from "next/link"; import { useSearchParams } from "next/navigation";
 import { Heart, Share2, Check, BellRing, Trash2 } from "lucide-react";
-import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
+import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 // Wishlist: price snapshot se price-drop badge (asal qeemat dobara check),
@@ -50,7 +50,7 @@ function WishlistInner(){
     {list.map(p=>{ const dropped=p.savedPriceCents&&p.priceCents<p.savedPriceCents;
      return <div key={p.id} className="bg-white rounded-2xl border overflow-hidden">
       <Link href={`/product/${p.id}`} className="relative block">
-       <img src={p.imageUrl} alt={p.name} loading="lazy" className="aspect-square w-full object-cover"/>
+       <img src={thumb(p.imageUrl,480)} alt={p.name} loading="lazy" decoding="async" className="aspect-square w-full object-cover"/>
        {dropped&&<span className="absolute top-2 left-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5 inline-flex items-center gap-1">
         <BellRing size={11}/>Price dropped</span>}
       </Link>

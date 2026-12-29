@@ -1,6 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
 import { ArrowUp, Moon, Sun, X, Scale, Download, WifiOff } from "lucide-react";
-import { useStore } from "./store"; import { money } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { usePathname } from "next/navigation";
+import { useStore } from "./store"; import { money, thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
 export function ThemeToggle(){
  const [dark,setDark]=useState(false);
@@ -15,9 +16,11 @@ export function ThemeToggle(){
 }
 
 export function Chrome(){
+ const path=usePathname()||"";
  const {compare=[],setCompare}=useStore()||{};
  const [showTop,setShowTop]=useState(false);
  const [installEvt,setInstallEvt]=useState<any>(null);
+ const [installHidden,setInstallHidden]=useState(false);
  const [offline,setOffline]=useState(false);
  const [openCompare,setOpenCompare]=useState(false);
  useEffect(()=>{
@@ -40,10 +43,15 @@ export function Chrome(){
  return <>
   {offline&&<div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-zinc-900 text-white text-xs font-bold rounded-full px-4 py-2 inline-flex items-center gap-2 shadow-2xl">
    <WifiOff size={14}/>You are offline. Saved pages still work.</div>}
-  {installEvt&&<button onClick={async()=>{ installEvt.prompt();
-     await installEvt.userChoice.catch(()=>{}); setInstallEvt(null); }}
-   className="fixed bottom-20 md:bottom-6 right-4 z-[60] grad text-white text-sm font-black rounded-full px-4 h-11 inline-flex items-center gap-2 shadow-2xl">
-   <Download size={16}/>Install app</button>}
+  {installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&
+   <div className="fixed bottom-[5.5rem] md:bottom-6 right-3 z-[60] flex items-center gap-1">
+    <button onClick={async()=>{ installEvt.prompt();
+      await installEvt.userChoice.catch(()=>{}); setInstallEvt(null); }}
+     className="grad text-white text-xs font-black rounded-full px-3.5 h-10 inline-flex items-center gap-1.5 shadow-2xl">
+     <Download size={15}/>Install app</button>
+    <button aria-label="Dismiss install" onClick={()=>setInstallHidden(true)}
+     className="bg-zinc-900 text-white rounded-full p-2 shadow-2xl"><X size={14}/></button>
+   </div>}
   {showTop&&<button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}
    aria-label="Back to top"
    className="fixed bottom-20 md:bottom-6 left-4 z-[60] bg-zinc-900 text-white rounded-full p-3 shadow-2xl">
@@ -65,7 +73,7 @@ export function Chrome(){
      <thead><tr><th className="text-left p-2 text-zinc-400 font-semibold"></th>
       {compare.map((p:any)=><th key={p.id} className="p-2 align-top text-left">
        <Link href={`/product/${p.id}`} onClick={()=>setOpenCompare(false)}>
-        <img src={p.imageUrl} alt="" className="w-24 h-24 object-cover rounded-2xl bg-zinc-50"/>
+        <img src={thumb(p.imageUrl,350)} alt="" loading="lazy" decoding="async" className="w-24 h-24 object-cover rounded-2xl bg-zinc-50"/>
         <span className="block mt-2 font-semibold line-clamp-2">{p.name}</span></Link></th>)}</tr></thead>
      <tbody>
       {[["Price",(p:any)=>money(p.priceCents)],

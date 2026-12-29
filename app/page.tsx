@@ -1,10 +1,11 @@
-"use client"; import { useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link";
+"use client"; import { useCallback, useEffect, useMemo, useRef, useState } from "react"; import Link from "next/link";
 import { motion } from "motion/react";
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
 
+const PAGE_SIZE=40; // har page ek jitna: pagination duplicate nahi hota
 const disc=(p:any)=>p.compareAtCents>p.priceCents?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
 const catIcon=(n:string)=>{ const s=n.toLowerCase();
  if(/phone|electronic|computer|gadget/.test(s))return Smartphone;
@@ -22,10 +23,10 @@ function Card({p,i}:{p:any;i:number}){
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const dropped=savedPrice&&p.priceCents<savedPrice;
  const inCompare=compare.some((c:any)=>c.id===p.id);
- return <motion.article initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:Math.min(i*0.02,0.4)}}
+ return <motion.article initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:i<8?i*0.015:0}}
   className="bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
-   <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full h-auto object-cover"/>
+   <img src={thumb(p.imageUrl,480)} alt={p.name} loading={i<4?"eager":"lazy"} fetchPriority={i<4?"high":"auto"} decoding="async" className="w-full aspect-square object-cover"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
    <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
    {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
@@ -36,8 +37,8 @@ function Card({p,i}:{p:any;i:number}){
    <div className="mt-1 flex items-baseline gap-1.5 flex-wrap"><span className="text-base font-black text-rose-600">{money(p.priceCents)}</span>
     {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
    <div className="mt-2 flex gap-1.5">
-    <Button size="sm" className="flex-1 h-8 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
-    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id,p)} className="h-8 w-8 grid place-items-center rounded-full border border-violet-100">
+    <Button size="sm" className="flex-1 h-9 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
+    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id,p)} className="h-9 w-9 grid place-items-center rounded-full border border-violet-100 shrink-0">
      <Heart size={15} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button>
    </div>
    <label className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 cursor-pointer">
@@ -48,7 +49,7 @@ function Card({p,i}:{p:any;i:number}){
 
 export default function Home(){
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
- const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(48);
+ const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(PAGE_SIZE);
  const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
@@ -66,28 +67,111 @@ export default function Home(){
  const [minDiscount,setMinDiscount]=useState(0); const [brand,setBrand]=useState("");
  const [voiceOn,setVoiceOn]=useState(false);
  const fileRef=useRef<HTMLInputElement>(null);
+ const sentinelRef=useRef<HTMLDivElement>(null);
+ const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
+ const nextOffsetRef=useRef(PAGE_SIZE); const queryKeyRef=useRef("");
+ const prefetchRef=useRef<{key:string;offset:number;promise:Promise<any>}|null>(null);
+ const inflightRef=useRef(new Map<string,Promise<any>>());
+ const pageCacheRef=useRef(new Map<string,{at:number;data:any}>());
+ const suggestAbortRef=useRef<AbortController|null>(null);
+ const [loadMoreErr,setLoadMoreErr]=useState(false);
  const searching=!!(q.trim()||cat||catId);
  const feedParams=feed==="mega"?"&minDiscount=1":feed==="under5"?"&maxPrice=5":feed==="under10"?"&maxPrice=10":"";
  const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":feed==="new"?"new":"featured";
  const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
  const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
- useEffect(()=>{ const t=setTimeout(()=>{ setLoading(true);
-   fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${!searching&&feed==="fast"?Math.max(minRating,4.5):minRating}&minDiscount=${minDiscount}&limit=48&offset=0${searching?"":feedParams}`)
-   .then(r=>r.json()).then(d=>{setProducts(d.products||[]);setNextOffset(d.nextOffset??48);setHasMore(!!d.hasMore);setCats(d.categories||[]);setLoading(false);setLoadErr(false);})
-   .catch(()=>{setLoading(false);setLoadErr(true);}); },250); return ()=>clearTimeout(t); },
-  [q,cat,catId,effSort,max,minP,minRating,minDiscount,refreshTick,feed]); // eslint-disable-line
- useEffect(()=>{ fetch("/api/home").then(r=>r.json()).then(setHome).catch(()=>{});
+ const paramsKey=[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching?1:0].join("|");
+ const buildUrl=useCallback((offset:number)=>{
+  const mr=!searching&&feed==="fast"?Math.max(minRating,4.5):minRating;
+  return `/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${mr}&minDiscount=${minDiscount}&limit=${PAGE_SIZE}&offset=${offset}${searching?"":feedParams}`;
+ },[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching,feedParams]);
+ // Ek hi URL ki duplicate call kabhi nahi; 60s memory cache se foran jawab.
+ const fetchPage=useCallback((url:string)=>{
+  const hit=pageCacheRef.current.get(url);
+  if(hit&&Date.now()-hit.at<60_000) return Promise.resolve(hit.data);
+  const flying=inflightRef.current.get(url);
+  if(flying) return flying;
+  const job=fetch(url).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
+   .then(d=>{ pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
+   .finally(()=>inflightRef.current.delete(url));
+  inflightRef.current.set(url,job); return job;
+ },[]);
+ // Agla page scroll end se pehle hi peeche load: user rukay baghair aage barhta hai.
+ const prefetchNext=useCallback((key:string,offset:number,more:boolean)=>{
+  if(!more) { prefetchRef.current=null; return; }
+  if(prefetchRef.current?.key===key&&prefetchRef.current.offset===offset) return;
+  const promise=fetchPage(buildUrl(offset)).catch(()=>null);
+  prefetchRef.current={key,offset,promise};
+ },[buildUrl,fetchPage]);
+ const applyPage=useCallback((d:any,append:boolean)=>{
+  setProducts(prev=>{ if(!append) return d.products||[];
+   const ids=new Set(prev.map((x:any)=>x.id));
+   return [...prev,...(d.products||[]).filter((x:any)=>!ids.has(x.id))]; });
+  const no=d.nextOffset??PAGE_SIZE;
+  setNextOffset(no); nextOffsetRef.current=no;
+  setHasMore(!!d.hasMore); hasMoreRef.current=!!d.hasMore;
+  if(d.categories?.length) setCats(d.categories);
+  return {nextOffset:no,hasMore:!!d.hasMore};
+ },[]);
+ useEffect(()=>{
+  const key=paramsKey; queryKeyRef.current=key; prefetchRef.current=null;
+  setLoadMoreErr(false);
+  // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
+  let cached:any=null;
+  try{ cached=JSON.parse(sessionStorage.getItem(`ms-feed:${key}`)||"null"); }catch{}
+  if(cached?.products?.length){
+   const r=applyPage(cached,false); setLoading(false); setLoadErr(false);
+   prefetchNext(key,r.nextOffset,r.hasMore);
+  } else setLoading(true);
+  const delay=q.trim()?300:0; // typing par debounce, feed/category foran
+  const t=setTimeout(()=>{
+   fetchPage(buildUrl(0)).then(d=>{
+    if(queryKeyRef.current!==key) return;
+    const r=applyPage(d,false); setLoading(false); setLoadErr(false);
+    try{ sessionStorage.setItem(`ms-feed:${key}`,JSON.stringify(
+     {products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
+      hasMore:r.hasMore,categories:d.categories||[]})); }catch{}
+    prefetchNext(key,r.nextOffset,r.hasMore);
+   }).catch(()=>{ if(queryKeyRef.current===key&&!cached?.products?.length){
+     setLoading(false); setLoadErr(true); } });
+  },delay);
+  return ()=>clearTimeout(t);
+ },[paramsKey,refreshTick]); // eslint-disable-line
+ const loadMore=useCallback(async()=>{
+  if(loadingMoreRef.current||!hasMoreRef.current||imgResults) return;
+  const key=queryKeyRef.current, offset=nextOffsetRef.current;
+  loadingMoreRef.current=true; setLoadingMore(true); setLoadMoreErr(false);
+  try{
+   const pre=prefetchRef.current;
+   const d=(pre&&pre.key===key&&pre.offset===offset)
+    ? await pre.promise : await fetchPage(buildUrl(offset));
+   if(!d) throw new Error("load");
+   if(queryKeyRef.current!==key) return;
+   const r=applyPage(d,true);
+   prefetchNext(key,r.nextOffset,r.hasMore);
+  }catch{ if(queryKeyRef.current===key) setLoadMoreErr(true); }
+  finally{ loadingMoreRef.current=false; setLoadingMore(false); }
+ },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults]);
+ // Infinite scroll: end se 1400px pehle hi agla page judna shuru.
+ useEffect(()=>{
+  const el=sentinelRef.current; if(!el) return;
+  const ob=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) loadMore(); },
+   {rootMargin:"1400px 0px"});
+  ob.observe(el); return ()=>ob.disconnect();
+ },[loadMore,products.length,hasMore]);
+ useEffect(()=>{
+  try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
+   if(cachedHome) setHome(cachedHome); }catch{}
+  fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
+   try{ sessionStorage.setItem("ms-home",JSON.stringify(d)); }catch{} }).catch(()=>{});
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
        setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
        setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
- useEffect(()=>{ const tick=()=>{ if(!document.hidden) setRefreshTick(v=>v+1); };
-  const id=setInterval(tick,60_000);
-  const onVis=()=>{ if(!document.hidden) setRefreshTick(v=>v+1); };
-  document.addEventListener("visibilitychange",onVis);
-  return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",onVis);}; },[]);
  useEffect(()=>{ if(q.trim().length<2){setSuggest([]);return;}
-  const t=setTimeout(()=>{ fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`)
-   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },180);
+  const t=setTimeout(()=>{ suggestAbortRef.current?.abort();
+   const ac=new AbortController(); suggestAbortRef.current=ac;
+   fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`,{signal:ac.signal})
+   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },250);
   return ()=>clearTimeout(t); },[q]);
  const banners=home?.banners||[];
  useEffect(()=>{ if(banners.length<2)return;
@@ -183,7 +267,7 @@ export default function Home(){
       onChange={e=>{const f=e.target.files?.[0]; if(f)onPhoto(f); e.target.value="";}}/>
      {showSug&&<div className="absolute left-0 right-0 top-12 z-30 bg-white rounded-2xl shadow-2xl border border-violet-50 overflow-hidden">
       {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
-       <img src={p.imageUrl} alt="" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
+       <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
        <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
       {q.trim().length>=2&&<button className="w-full px-3 py-2 text-left text-xs font-bold text-violet-700 hover:bg-violet-50"
        onClick={()=>{saveRecent(q);setShowSug(false);}}>See all results for “{q}”</button>}
@@ -216,7 +300,7 @@ export default function Home(){
   {banners.length>0&&<section className="mt-2 relative rounded-3xl overflow-hidden h-36 sm:h-48 bg-zinc-900">
    {banners.map((b:any,i:number)=><button key={i} onClick={()=>pickCat(b.category)}
     className={`absolute inset-0 text-left transition-opacity duration-700 ${i===banner?"opacity-100":"opacity-0 pointer-events-none"}`}>
-    <img src={b.imageUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-70"/>
+    <img src={thumb(b.imageUrl,800)} alt="" fetchPriority={i===0?"high":"auto"} decoding="async" className="absolute inset-0 w-full h-full object-cover opacity-70"/>
     <span className="absolute inset-0 bg-gradient-to-r from-violet-900/85 via-violet-900/40 to-transparent"/>
     <span className="relative block p-5 sm:p-7 text-white">
      <span className="text-[11px] font-black tracking-widest uppercase bg-rose-600 rounded-md px-2 py-0.5">Sale</span>
@@ -272,7 +356,7 @@ export default function Home(){
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {home.flash.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
-      <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full aspect-square object-cover"/>
+      <img src={thumb(p.imageUrl,350)} alt={p.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
      <span className="block mt-1.5 text-sm font-black text-rose-600">{money(p.priceCents)}
       <s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.compareAtCents)}</s></span>
@@ -299,7 +383,7 @@ export default function Home(){
    <h2 className="font-black text-base flex items-center gap-1.5"><Clock size={17} className="text-violet-600"/>Recently viewed</h2>
    <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {viewed.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-28">
-     <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <img src={thumb(p.imageUrl,350)} alt={p.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
      <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}</span></Link>)}
    </div></section>}
@@ -339,14 +423,18 @@ export default function Home(){
   <section className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5">
    {(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
   </section>
-  {!imgResults&&hasMore&&products.length>0&&<div className="mt-6 text-center">
-   <Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{
-    setLoadingMore(true);
-    const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=48&offset=${nextOffset}${searching?"":feedParams}`)).json();
-    setProducts(prev=>{const ids=new Set(prev.map((x:any)=>x.id));
-     return [...prev,...(d.products||[]).filter((x:any)=>!ids.has(x.id))];});
-    setNextOffset(d.nextOffset??nextOffset+48); setHasMore(!!d.hasMore); setLoadingMore(false);}}>
-    {loadingMore?"Loading…":"Load more"}</Button></div>}
+  {!imgResults&&products.length>0&&<div ref={sentinelRef} className="mt-4" aria-live="polite">
+   {loadingMore&&<div className="columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading more products">
+    {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
+     <div className="aspect-square bg-zinc-100"/><div className="p-3 space-y-2">
+     <div className="h-3 w-full bg-zinc-100 rounded"/><div className="h-3 w-2/3 bg-zinc-100 rounded"/></div></div>)}
+   </div>}
+   {loadMoreErr&&<div className="text-center py-4">
+    <p className="text-sm text-zinc-500">More products could not load.</p>
+    <Button className="mt-2" variant="outline" onClick={()=>loadMore()}>Try again</Button></div>}
+   {!hasMore&&!loading&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
+    You have seen everything here. Try a search for more.</p>}
+  </div>}
   {loading&&products.length===0&&<div className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5" aria-label="Loading products">
    {Array.from({length:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse break-inside-avoid mb-3">
     <div className={i%2?"aspect-[4/5] bg-zinc-100":"aspect-square bg-zinc-100"}/>

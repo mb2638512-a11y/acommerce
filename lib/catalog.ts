@@ -426,8 +426,14 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     catName=cats0?.categories.find(c=>c.id===opts.categoryId)?.name||"";
   }
   const keyword=[q,catName].filter(Boolean).join(" ").trim();
-  const remote=await searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||"");
-  const settings=await getSettings().catch(()=>null);
+  // Sab parallel: products, settings, categories, pinned — koi kisi ka intezar nahi.
+  const wantPinned=!q&&!cat&&!opts.categoryId&&offset===0;
+  const [remote,settings,cats,featured]=await Promise.all([
+    searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||""),
+    getSettings().catch(()=>null),
+    getAliCategories(0).catch(()=>null),
+    wantPinned?listFeatured().catch(()=>[]):Promise.resolve([]),
+  ]);
   const minRating=Math.min(5,Math.max(0,opts.minRating||0));
   const discountOf=(p:Product)=>p.compareAtCents>p.priceCents&&p.compareAtCents>0
     ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
@@ -439,8 +445,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     (!settings?.minRating||p.rating>=settings.minRating) &&
     (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents));
   // Homepage feed: admin pinned (featured) products sab se pehle.
-  if(!q&&!cat&&!opts.categoryId&&offset===0){
-    const featured=await listFeatured().catch(()=>[]);
+  if(wantPinned){
     if(featured.length){
       const price=pricer();
       const pinned:Product[]=featured.filter(f=>f.costCents>0&&!isHaramText(`${f.name} ${f.category}`))
@@ -461,7 +466,6 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     (b.externalId||"").length-(a.externalId||"").length ||
     (b.externalId||"").localeCompare(a.externalId||""));
   const total=remote.total??products.length;
-  const cats=await getAliCategories(0).catch(()=>null); // products na rukein, sync peeche
   const topCats=cats?.categories.filter(c=>c.parentId==="0"||c.parentId==="").slice(0,20).map(c=>c.name);
   return { products, total, localTotal:0, remoteTotal:remote.total??0, limit, offset, page,
     nextOffset:offset+limit, hasMore:remote.total!=null?page*limit<remote.total:products.length>=limit,

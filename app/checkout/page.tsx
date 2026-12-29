@@ -1,5 +1,5 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
 export default function Checkout(){ const {cart,setCart,total,setQty,remove}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
  useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
@@ -20,7 +20,7 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
  const final=Math.round(total*(1-disc/100));
  return <div className="mt-4 grid lg:grid-cols-[1fr_380px] gap-5"><section className="bg-white rounded-3xl border p-5 sm:p-6">
   <h1 className="text-xl font-black">Checkout</h1>
-  {cart.length===0?<p className="py-10 text-zinc-500">Your cart is empty. <Link className="underline font-semibold" href="/">Continue shopping</Link></p>:cart.map((i:any)=><div key={`${i.id}|${i.skuId||""}`} className="flex gap-3 border-t py-3 items-center"><img src={i.imageUrl} alt="" className="w-16 h-16 rounded-xl object-cover"/><div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-2">{i.name}</p>{i.variantLabel&&<p className="text-xs text-zinc-500">{i.variantLabel}</p>}
+  {cart.length===0?<p className="py-10 text-zinc-500">Your cart is empty. <Link className="underline font-semibold" href="/">Continue shopping</Link></p>:cart.map((i:any)=><div key={`${i.id}|${i.skuId||""}`} className="flex gap-3 border-t py-3 items-center"><img src={thumb(i.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 rounded-xl object-cover"/><div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-2">{i.name}</p>{i.variantLabel&&<p className="text-xs text-zinc-500">{i.variantLabel}</p>}
  <div className="mt-1 flex items-center gap-2"><div className="flex items-center border rounded-full text-sm">
   <button type="button" className="w-7 h-7" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
   <span className="w-6 text-center font-bold">{i.qty}</span>

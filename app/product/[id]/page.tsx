@@ -1,6 +1,6 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
 export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
@@ -33,22 +33,22 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    if(mode==="cart") add(cartItem,qty,true);
    else if(mode==="buy"){ add(cartItem,qty); window.location.href="/checkout"; } };
  const scrollTo=(anchor:string)=>document.getElementById(anchor)?.scrollIntoView({behavior:"smooth"});
- return <div className="mt-4">
- <nav className="sticky top-28 z-30 bg-white/95 backdrop-blur rounded-full border border-violet-100 p-1 flex gap-1 overflow-x-auto no-scrollbar">
+ return <div className="mt-4 pb-28 md:pb-0">
+ <nav className="sticky top-[4.25rem] z-30 bg-white/95 backdrop-blur rounded-full border border-violet-100 p-1 flex gap-1 overflow-x-auto no-scrollbar shadow-sm">
   {[["overview","Overview"],["ratings","Ratings"],["details","Product Details"],["recommend","Recommend"]].map(([a,label])=>
    <button key={a} onClick={()=>scrollTo(a)}
-    className="flex-1 shrink-0 rounded-full px-3 h-9 text-sm font-black hover:bg-violet-50">{label}</button>)}
+    className="flex-1 shrink-0 rounded-full px-3 h-10 text-sm font-black text-zinc-800 hover:bg-violet-50 whitespace-nowrap">{label}</button>)}
  </nav>
  <div id="overview" className="scroll-mt-44 mt-3 grid md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6">
   <div><button onClick={()=>setZoom(true)} className="relative block w-full" aria-label="Zoom image">
-  <img src={img||p.imageUrl} alt={p.name} className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+  <img src={thumb(img||p.imageUrl,800)} alt={p.name} fetchPriority="high" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
   <span className="absolute bottom-3 right-3 bg-black/55 text-white rounded-full p-2"><ZoomIn size={16}/></span></button>
   {zoom&&<div className="fixed inset-0 z-50 bg-black/85 grid place-items-center p-4" onClick={()=>setZoom(false)}>
    <img src={img||p.imageUrl} alt={p.name} className="max-h-[88vh] max-w-full rounded-2xl object-contain"/>
    <button className="absolute top-4 right-4 text-white bg-white/15 rounded-full p-2" aria-label="Close zoom"><X/></button></div>}
   {p.videoUrl&&<video src={p.videoUrl} controls playsInline preload="metadata"
    className="mt-2 w-full aspect-video rounded-2xl bg-black object-contain"/>}
-  {(p.images||[]).length>1&&<div className="mt-2 flex gap-2 overflow-x-auto">{p.images.slice(0,8).map((src:string,i:number)=><button key={i} onClick={()=>setImg(src)} className={`shrink-0 rounded-xl border-2 ${(img||p.imageUrl)===src?"border-violet-500":"border-transparent"}`}><img src={src} alt="" className="w-16 h-16 object-cover rounded-xl"/></button>)}</div>}</div>
+  {(p.images||[]).length>1&&<div className="mt-2 flex gap-2 overflow-x-auto">{p.images.slice(0,8).map((src:string,i:number)=><button key={i} onClick={()=>setImg(src)} className={`shrink-0 rounded-xl border-2 ${(img||p.imageUrl)===src?"border-violet-500":"border-transparent"}`}><img src={thumb(src,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 object-cover rounded-xl"/></button>)}</div>}</div>
   <div><p className="text-xs uppercase font-bold text-violet-600">{p.category} · SKU {p.sku}</p><h1 className="mt-1 text-2xl sm:text-3xl font-black">{p.name}</h1>
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
   <p className="mt-3 text-zinc-600 leading-relaxed">{p.description}</p>
@@ -65,8 +65,8 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   {(p.variants||[]).length>1&&<div className="mt-5"><p className="font-bold text-sm mb-2">Choose an option{variant?`: ${variant.label}`:""}</p>
    <div className="flex flex-wrap gap-2">{p.variants.map((v:any,i:number)=>
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
-     className={`rounded-full px-3 h-9 text-xs font-semibold border disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
-     {v.imageUrl&&<img src={v.imageUrl} alt="" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
+     className={`rounded-full px-3 min-h-10 py-1.5 text-xs font-semibold border disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
+     {v.imageUrl&&<img src={thumb(v.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
      {v.label} · {money(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
   <div className="mt-5 flex items-center gap-3"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
   <Button size="lg" onClick={()=>openSheet("cart")}>Add to cart</Button><Button size="lg" variant="outline" onClick={()=>openSheet("buy")}>Buy now</Button></div>
@@ -87,11 +87,11 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <Link href="/refund-policy" className="inline-flex items-center gap-1.5 underline"><RotateCcw size={15} className="text-violet-600"/>Refund policy</Link>
   </div>
  </div></div></div>
- <div className="fixed bottom-16 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-4 py-3 flex items-center gap-3">
+ <div className="fixed bottom-14 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5">
   <div className="min-w-0"><p className="font-black">{money(priceCents)}</p>
   <p className="text-[11px] text-emerald-600 font-bold">Free delivery</p></div>
-  <Button className="flex-1" onClick={()=>openSheet("cart")}>Add to cart</Button>
-  <Button variant="outline" onClick={()=>openSheet("buy")}>Buy now</Button>
+  <Button className="flex-1 h-11" onClick={()=>openSheet("cart")}>Add to cart</Button>
+  <Button variant="outline" className="h-11" onClick={()=>openSheet("buy")}>Buy now</Button>
  </div>
   {/* Ratings summary — asal rating/sold, fake review text kabhi nahi */}
   <section id="ratings" className="scroll-mt-44 mt-6 bg-white rounded-3xl border p-5">
@@ -175,7 +175,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    {more.length>0&&<><h3 className="mt-5 font-black">More from Store</h3>
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {more.map((r:any)=><Link key={r.id} href={`/product/${r.id}`} className="shrink-0 w-32">
-     <img src={r.imageUrl} alt={r.name} loading="lazy" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <img src={thumb(r.imageUrl,350)} alt={r.name} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
      <span className="block mt-1 text-[11px] font-medium line-clamp-2">{r.name}</span>
      <span className="block text-xs font-black text-rose-600">{money(r.priceCents)}</span></Link>)}
    </div></>}
@@ -187,7 +187,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    {related.length>0
     ?<div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">{related.map((r:any)=>
       <Link key={r.id} href={`/product/${r.id}`} className="bg-white rounded-2xl border overflow-hidden">
-       <img src={r.imageUrl} alt={r.name} loading="lazy" className="aspect-square w-full object-cover"/>
+       <img src={thumb(r.imageUrl,480)} alt={r.name} loading="lazy" decoding="async" className="aspect-square w-full object-cover"/>
        <div className="p-3"><p className="text-sm font-semibold line-clamp-2">{r.name}</p>
        <p className="text-xs text-amber-500 font-bold mt-0.5">★ {r.rating}{r.soldCount?` · ${Number(r.soldCount).toLocaleString()} sold`:""}</p>
        <p className="font-black mt-1">{money(r.priceCents)}</p></div></Link>)}</div>
@@ -199,7 +199,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <div onClick={e=>e.stopPropagation()}
     className="absolute bottom-0 inset-x-0 bg-white rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto">
     <div className="flex gap-3">
-     <img src={(variant?.imageUrl)||p.imageUrl} alt="" className="w-20 h-20 rounded-2xl object-cover bg-zinc-50"/>
+     <img src={thumb((variant?.imageUrl)||p.imageUrl,350)} alt="" decoding="async" className="w-20 h-20 rounded-2xl object-cover bg-zinc-50"/>
      <div className="flex-1 min-w-0">
       <p className="text-xl font-black text-rose-600">{money(priceCents)}</p>
       <p className="text-sm text-zinc-500 line-clamp-2">{p.name}</p>
@@ -213,7 +213,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
       {p.variants.map((v:any,i:number)=>
        <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
         className={`rounded-2xl border p-2 text-left disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"border-violet-500 bg-violet-50":"border-violet-100"}`}>
-        {v.imageUrl&&<img src={v.imageUrl} alt="" className="w-full aspect-square object-cover rounded-xl"/>}
+        {v.imageUrl&&<img src={thumb(v.imageUrl,350)} alt="" loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-xl"/>}
         <span className="block mt-1 text-[11px] font-semibold line-clamp-2">{v.label}</span>
         <span className="block text-xs font-black">{money(v.priceCents)}{v.stock===0?" · Sold out":""}</span>
        </button>)}

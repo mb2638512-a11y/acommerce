@@ -20,13 +20,22 @@ export function Chrome(){
  const {compare=[],setCompare}=useStore()||{};
  const [showTop,setShowTop]=useState(false);
  const [installEvt,setInstallEvt]=useState<any>(null);
- const [installHidden,setInstallHidden]=useState(false);
+ const [installHidden,setInstallHidden]=useState(true);
  const [offline,setOffline]=useState(false);
  const [openCompare,setOpenCompare]=useState(false);
  useEffect(()=>{
    const onScroll=()=>setShowTop(window.scrollY>700);
    window.addEventListener("scroll",onScroll,{passive:true});
-   const onInstall=(e:any)=>{ e.preventDefault(); setInstallEvt(e); };
+   const onInstall=(e:any)=>{ e.preventDefault(); setInstallEvt(e);
+     // Sahi waqt: pehle user store dekhe (scroll ya 45s), dismiss 7 din yaad.
+     try{ const dismissed=Number(localStorage.getItem("ms-install-dismissed")||0);
+       if(Date.now()-dismissed<7*86_400_000) return; }catch{}
+     const show=()=>setInstallHidden(false);
+     if(window.scrollY>600) show();
+     else{ const onS=()=>{ if(window.scrollY>600){ show();
+       window.removeEventListener("scroll",onS); } };
+       window.addEventListener("scroll",onS,{passive:true});
+       setTimeout(show,45_000); } };
    window.addEventListener("beforeinstallprompt",onInstall);
    const onOn=()=>setOffline(false), onOff=()=>setOffline(true);
    window.addEventListener("online",onOn); window.addEventListener("offline",onOff);
@@ -49,7 +58,8 @@ export function Chrome(){
       await installEvt.userChoice.catch(()=>{}); setInstallEvt(null); }}
      className="grad text-white text-xs font-black rounded-full px-3.5 h-10 inline-flex items-center gap-1.5 shadow-2xl">
      <Download size={15}/>Install app</button>
-    <button aria-label="Dismiss install" onClick={()=>setInstallHidden(true)}
+    <button aria-label="Dismiss install" onClick={()=>{ setInstallHidden(true);
+      try{localStorage.setItem("ms-install-dismissed",String(Date.now()));}catch{} }}
      className="bg-zinc-900 text-white rounded-full p-2 shadow-2xl"><X size={14}/></button>
    </div>}
   {showTop&&<button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}

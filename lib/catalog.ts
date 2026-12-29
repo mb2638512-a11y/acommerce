@@ -685,17 +685,17 @@ export async function getLiveProduct(id:string){
   let related:Product[]=[]; let moreToLove:Product[]=[];
   if(product){
     const [rel,cat]=await Promise.all([
-      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,12).catch(()=>null),
+      searchAliExpress(product.name.split(/\s+/).slice(0,3).join(" "),1,20).catch(()=>null),
       product.category&&product.category!=="Museshop"
-        ?searchAliExpress(product.category,1,12,"trending").catch(()=>null)
+        ?searchAliExpress(product.category,1,20,"trending").catch(()=>null)
         :Promise.resolve(null),
     ]);
-    related=(rel?.products||[]).filter(p=>p.id!==product!.id).slice(0,8);
+    related=(rel?.products||[]).filter(p=>p.id!==product!.id).slice(0,12);
     const seen=new Set([product.id,...related.map(p=>p.id)]);
-    moreToLove=(cat?.products||[]).filter(p=>!seen.has(p.id)).slice(0,8);
+    moreToLove=(cat?.products||[]).filter(p=>!seen.has(p.id)).slice(0,12);
     if(moreToLove.length<4)
       moreToLove=[...moreToLove,...(rel?.products||[])
-        .filter(p=>!seen.has(p.id)&&!moreToLove.some(m=>m.id===p.id))].slice(0,8);
+        .filter(p=>!seen.has(p.id)&&!moreToLove.some(m=>m.id===p.id))].slice(0,12);
   }
   return { product, related, moreToLove };
 }

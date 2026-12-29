@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { publicProduct } from "@/lib/db";
-import { searchLiveCatalog, getLiveProduct } from "@/lib/catalog";
+import { getLiveProduct } from "@/lib/catalog";
+import { produceProductsList } from "@/lib/feeds";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
-import { edgeCachedJson } from "@/lib/edge-cache";
+import { d1CachedJson } from "@/lib/d1-cache";
 
 // Products storage se nahi: sirf AliExpress live search/pagination se (111M+ scale) server-side live search/pagination se —
 // sirf manga gaya page API se aata hai. Public response mein cost/source nahi.
@@ -17,10 +18,9 @@ export async function GET(req:Request){
     if(!product) return NextResponse.json({error:"Product not found"},{status:404});
     return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),moreToLove:(moreToLove||[]).map(publicProduct),live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
   }
-  // List/search/category/feed edge cache se: pehli call supplier, baad foran.
+  // List/search/category/feed D1 shared cache se: pehli call supplier, baad foran.
   // Detail (id) upar no-store hai; admin/checkout/order yahan aate hi nahi.
-  return edgeCachedJson(req,{},async()=>{
-  const result=await searchLiveCatalog({
+  return d1CachedJson(req,()=>produceProductsList({
     q:(u.searchParams.get("q")||"").slice(0,200),
     category:(u.searchParams.get("category")||"").slice(0,120),
     categoryId:(u.searchParams.get("categoryId")||"").replace(/[^0-9]/g,"").slice(0,20),
@@ -31,12 +31,6 @@ export async function GET(req:Request){
     minDiscount:Math.min(95,Math.max(0,Number(u.searchParams.get("minDiscount")||0)||0)),
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
-  });
-  // List payload halka: description (=naam ki copy), sku, stock, sources
-  // detail admin ke liye hain, card ko nahi chahiye — slow net par farq padta hai.
-  const {sources:_s,...slimResult}=result as any;
-  return {cacheable:result.products.length>0,body:{...slimResult,
-    products:result.products.map(p=>{ const {description,stock,sku,active,...rest}=publicProduct(p) as any; return rest; }),
-    live:true,storageProducts:0}};
-  });
+  }));
+
 }

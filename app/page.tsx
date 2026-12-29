@@ -2,7 +2,7 @@
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
+import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
 
 // Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
 // baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
@@ -47,7 +47,7 @@ function Card({p,i}:{p:any;i:number}){
 }
 
 export default function Home(){
- const {dataSaver}=useStore()||{};
+ const {dataSaver,cart=[],wishItems=[]}=useStore()||{};
  const PAGE_SIZE=dataSaver?12:20;
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
@@ -67,6 +67,9 @@ export default function Home(){
  const [loadErr,setLoadErr]=useState(false);
  const [minDiscount,setMinDiscount]=useState(0); const [brand,setBrand]=useState("");
  const [voiceOn,setVoiceOn]=useState(false);
+ const [personal,setPersonal]=useState<Interests|null>(null); const [personalReady,setPersonalReady]=useState(false);
+ const [because,setBecause]=useState<any[]>([]); const [newInCats,setNewInCats]=useState<any[]>([]);
+ const [priceDrops,setPriceDrops]=useState<any[]>([]);
  const fileRef=useRef<HTMLInputElement>(null);
  const sentinelRef=useRef<HTMLDivElement>(null);
  const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
@@ -77,15 +80,18 @@ export default function Home(){
  const suggestAbortRef=useRef<AbortController|null>(null);
  const [loadMoreErr,setLoadMoreErr]=useState(false);
  const searching=!!(q.trim()||cat||catId);
- const feedParams=feed==="mega"?"&minDiscount=1":feed==="under5"?"&maxPrice=5":feed==="under10"?"&maxPrice=10":"";
+ const personalized=!searching&&feed==="foryou"&&!!personal?.keyword;
+ const effMax=!searching&&feed==="under5"?5:!searching&&feed==="under10"?10:max;
+ const effMinDiscount=!searching&&feed==="mega"?Math.max(minDiscount,1):minDiscount;
  const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":feed==="new"?"new":"featured";
  const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
  const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
- const paramsKey=[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching?1:0,PAGE_SIZE].join("|");
+ const paramsKey=[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching?1:0,PAGE_SIZE,personalized?personal!.keyword:""].join("|");
  const buildUrl=useCallback((offset:number)=>{
   const mr=!searching&&feed==="fast"?Math.max(minRating,4.5):minRating;
-  return `/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${mr}&minDiscount=${minDiscount}&limit=${PAGE_SIZE}&offset=${offset}${searching?"":feedParams}`;
- },[q,cat,catId,effSort,max,minP,minRating,minDiscount,feed,searching,feedParams,PAGE_SIZE]);
+  const feedQ=personalized?personal!.keyword:q;
+  return `/api/products?q=${encodeURIComponent(feedQ)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${effMax}&minPrice=${minP}&minRating=${mr}&minDiscount=${effMinDiscount}&limit=${PAGE_SIZE}&offset=${offset}`;
+ },[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching,PAGE_SIZE,personalized,personal]);
  // Ek hi URL ki duplicate call kabhi nahi; 60s memory cache se foran jawab.
  const fetchPage=useCallback((url:string)=>{
   const hit=pageCacheRef.current.get(url);
@@ -109,16 +115,18 @@ export default function Home(){
   prefetchRef.current={key,offset,promise};
  },[buildUrl,fetchPage,dataSaver]);
  const applyPage=useCallback((d:any,append:boolean)=>{
-  setProducts(prev=>{ if(!append) return d.products||[];
+  const incoming=personalized&&personal?sortByScore(d.products||[],personal):(d.products||[]);
+  setProducts(prev=>{ if(!append) return incoming;
    const ids=new Set(prev.map((x:any)=>x.id));
-   return [...prev,...(d.products||[]).filter((x:any)=>!ids.has(x.id))]; });
+   return [...prev,...incoming.filter((x:any)=>!ids.has(x.id))]; });
   const no=d.nextOffset??PAGE_SIZE;
   setNextOffset(no); nextOffsetRef.current=no;
   setHasMore(!!d.hasMore); hasMoreRef.current=!!d.hasMore;
   if(d.categories?.length) setCats(d.categories);
   return {nextOffset:no,hasMore:!!d.hasMore};
- },[PAGE_SIZE]);
+ },[PAGE_SIZE,personalized,personal]);
  useEffect(()=>{
+  if(!personalReady) return; // local interests pehle, phir feed — double load nahi
   const key=paramsKey; queryKeyRef.current=key; prefetchRef.current=null;
   setLoadMoreErr(false);
   // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
@@ -141,7 +149,7 @@ export default function Home(){
      setLoading(false); setLoadErr(true); } });
   },delay);
   return ()=>clearTimeout(t);
- },[paramsKey,refreshTick]); // eslint-disable-line
+ },[paramsKey,refreshTick,personalReady]); // eslint-disable-line
  const loadMore=useCallback(async()=>{
   if(loadingMoreRef.current||!hasMoreRef.current||imgResults) return;
   const key=queryKeyRef.current, offset=nextOffsetRef.current;
@@ -174,7 +182,33 @@ export default function Home(){
   if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
        setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
-       setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]); // eslint-disable-line
+       setCollected(localStorage.getItem("ms-coupon")||""); }catch{}
+  try{ setPersonal(readInterests()); }catch{}
+  setPersonalReady(true); },[]); // eslint-disable-line
+ // Retention sections — sab local history se, server par personal data nahi.
+ useEffect(()=>{ if(!personalReady) return; let live=true;
+  const idle=(fn:()=>void)=>{ const ric=(window as any).requestIdleCallback;
+   if(ric) ric(fn,{timeout:2500}); else setTimeout(fn,600); };
+  idle(()=>{
+   const first=viewed[0];
+   if(first){ const kw=(first.category&&first.category!=="Museshop")
+     ?first.category:(first.name||"").split(/\s+/).slice(0,3).join(" ");
+    if(kw) fetchPage(`/api/products?q=${encodeURIComponent(kw)}&limit=16&offset=0`)
+     .then(d=>{ if(live) setBecause((d.products||[])
+       .filter((x:any)=>!viewed.some((v:any)=>v.id===x.id)).slice(0,12)); }).catch(()=>{}); }
+   const catKw=personal?.categories?.[0]||personal?.keyword;
+   if(catKw) fetchPage(`/api/products?q=${encodeURIComponent(catKw)}&sort=new&limit=16&offset=0`)
+    .then(d=>{ if(live) setNewInCats((d.products||[]).slice(0,12)); }).catch(()=>{});
+   // Wishlist price drops: asal qeemat dobara check, kam ho tabhi section.
+   const wish=(wishItems||[]).slice(0,6);
+   if(wish.length&&!dataSaver) Promise.all(wish.map((w:any)=>
+     fetch(`/api/products?id=${encodeURIComponent(w.id)}`).then(r=>r.json())
+      .then(d=>d.product&&d.product.priceCents<w.priceCents
+        ?{...d.product,savedPriceCents:w.priceCents}:null).catch(()=>null)))
+    .then(list=>{ if(live) setPriceDrops(list.filter(Boolean)); });
+  });
+  return ()=>{live=false;};
+ },[personalReady]); // eslint-disable-line
  useEffect(()=>{ if(q.trim().length<2){setSuggest([]);return;}
   const t=setTimeout(()=>{ suggestAbortRef.current?.abort();
    const ac=new AbortController(); suggestAbortRef.current=ac;
@@ -244,6 +278,22 @@ export default function Home(){
  };
  const voiceSupported=typeof window!=="undefined"&&
   !!((window as any).SpeechRecognition||(window as any).webkitSpeechRecognition);
+ const hSection=(title:string,items:any[],extra?:any)=>items.length>0&&
+  <section className="mt-5"><h2 className="font-black text-base flex items-center gap-1.5">
+   <Sparkles size={17} className="text-violet-600"/>{title}</h2>
+   <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+    {items.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32">
+     <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
+      <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
+      {extra&&extra(p)}</span>
+     <span className="block mt-1.5 text-[11px] font-medium line-clamp-2">{p.name}</span>
+     <span className="flex items-center gap-1 text-[11px] text-amber-500 font-bold">
+      <Star size={11} fill="currentColor"/>{p.rating}
+      <span className="text-zinc-400 font-normal">{p.soldCount?`· ${Number(p.soldCount).toLocaleString()} sold`:""}</span></span>
+     <span className="block text-sm font-black text-rose-600">{money(p.priceCents)}
+      {p.savedPriceCents&&<s className="ml-1 text-[11px] text-zinc-400 font-normal">{money(p.savedPriceCents)}</s>}</span>
+    </Link>)}
+   </div></section>;
  const shortcuts=[
   {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",go:()=>document.getElementById("flash")?.scrollIntoView({behavior:"smooth"})},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
@@ -337,6 +387,24 @@ export default function Home(){
      :<button key={s.label} onClick={s.go} className="text-center">{inner}</button>; })}
   </section>
 
+  {/* Continue shopping — cart chhoda ho to yaad dilao, asal items */}
+  {cart.length>0&&<section className="mt-5 bg-white rounded-3xl border border-violet-100 p-3 sm:p-4">
+   <div className="flex items-center gap-2 flex-wrap">
+    <h2 className="font-black text-base flex items-center gap-1.5">
+     <ShoppingCart size={17} className="text-violet-600"/>Continue shopping</h2>
+    <span className="text-xs font-semibold text-zinc-500">Your cart is waiting for you</span>
+    <Link href="/checkout" className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">
+     Go to checkout <ChevronRight size={13}/></Link></div>
+   <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+    {cart.map((p:any)=><Link key={p.id+(p.skuId||"")} href={`/product/${p.id}`} className="shrink-0 w-28">
+     <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
+     <span className="block text-xs font-black text-rose-600">{money(p.priceCents)}
+      <span className="text-zinc-400 font-normal"> × {p.qty}</span></span></Link>)}
+   </div></section>}
+  {viewed[0]&&hSection(`Because you viewed ${(viewed[0].category&&viewed[0].category!=="Museshop")?viewed[0].category:"similar products"}`,because)}
+  {hSection("Price drops in your wishlist",priceDrops,
+   (p:any)=><span className="absolute top-1.5 left-1.5 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>)}
   {/* Vouchers — asal coupons hon tabhi */}
   {(home?.coupons||[]).length>0&&<section id="vouchers" className="mt-5 scroll-mt-32">
    <h2 className="font-black text-base flex items-center gap-1.5"><TicketPercent size={18} className="text-amber-600"/>Vouchers for you</h2>
@@ -355,7 +423,7 @@ export default function Home(){
   {/* Flash sale — asal discount wale products */}
   {(home?.flash||[]).length>0&&<section id="flash" className="mt-5 bg-white rounded-3xl border border-rose-100 p-3 sm:p-4 scroll-mt-32">
    <div className="flex items-center gap-2 flex-wrap">
-    <h2 className="font-black text-base flex items-center gap-1.5"><Zap size={18} className="text-rose-600" fill="currentColor"/>Flash Sale</h2>
+    <h2 className="font-black text-base flex items-center gap-1.5"><Zap size={18} className="text-rose-600" fill="currentColor"/>Flash Sale · Deals ending soon</h2>
     <span className="text-xs font-bold text-zinc-500">Ends in</span>
     <span className="bg-zinc-900 text-white text-xs font-black rounded-md px-2 py-0.5 tabular-nums">{countdown}</span>
     <button onClick={()=>{setFeed("mega");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}}
@@ -386,6 +454,7 @@ export default function Home(){
      </button>; })}
    </div></section>
 
+  {hSection(personal?.categories?.[0]?`New in ${personal.categories[0]}`:"New for you",newInCats)}
   {/* Recently viewed */}
   {viewed.length>0&&<section className="mt-5">
    <h2 className="font-black text-base flex items-center gap-1.5"><Clock size={17} className="text-violet-600"/>Recently viewed</h2>
@@ -421,6 +490,13 @@ export default function Home(){
       className={`shrink-0 rounded-full px-4 h-10 text-sm font-black border inline-flex items-center gap-1.5 ${feed===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>
       <Icon size={15} className={feed===f?"text-amber-300":"text-rose-500"}/>{label}</button>)}
   </div>
+  {personalized&&<p className="mt-3 text-xs font-semibold text-zinc-500 flex items-center gap-2 flex-wrap">
+   <Sparkles size={13} className="text-violet-600"/>
+   For You is based on your browsing on this device.
+   <button className="underline font-black text-violet-700" onClick={()=>{
+     try{localStorage.removeItem("museshop-recent");localStorage.removeItem("ms-recent-viewed");}catch{}
+     setRecent([]); setViewed([]); setBecause([]); setNewInCats([]);
+     setPersonal({weights:new Map(),keyword:"",categories:[]});}}>Reset</button></p>}
   {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
    {chips.map((c:any)=><button key={c.label} onClick={c.clear}
      className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">

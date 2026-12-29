@@ -1,7 +1,7 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money, thumb } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver}=useStore();
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
@@ -191,6 +191,29 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      <span className="block text-xs font-black text-rose-600">{money(r.priceCents)}</span></Link>)}
    </div></>}
   </section>
+
+  {/* Buy together — asal related products, kul qeemat saaf */}
+  {related.length>=2&&<section className="mt-6 bg-white rounded-3xl border border-violet-100 p-4">
+   <h2 className="font-black text-lg">Frequently bought together</h2>
+   <div className="mt-3 grid gap-2">
+    {[p,...related.slice(0,2)].map((r:any,i:number)=>{
+     const checked=i===0||bundle.includes(r.id);
+     return <label key={r.id} className="flex items-center gap-3 rounded-2xl border border-violet-50 p-2.5 cursor-pointer">
+      <input type="checkbox" checked={checked} disabled={i===0}
+       onChange={()=>setBundle(b=>b.includes(r.id)?b.filter(x=>x!==r.id):[...b,r.id])}
+       className="accent-violet-600 w-4 h-4 shrink-0"/>
+      <img src={thumb(r.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-14 h-14 rounded-xl object-cover bg-zinc-50"/>
+      <span className="flex-1 min-w-0"><span className="block text-sm font-semibold line-clamp-2">{r.name}</span>
+       <span className="text-xs text-amber-500 font-bold">★ {r.rating}</span></span>
+      <b className="text-sm shrink-0">{money(i===0?priceCents:r.priceCents)}</b></label>; })}
+   </div>
+   <div className="mt-3 flex items-center gap-3 flex-wrap">
+    <p className="font-black">Total: {money(priceCents*qty+related.slice(0,2)
+      .filter((r:any)=>bundle.includes(r.id)).reduce((sum:number,r:any)=>sum+r.priceCents,0))}</p>
+    <Button onClick={()=>{ add(p,qty,false);
+      related.slice(0,2).filter((r:any)=>bundle.includes(r.id)).forEach((r:any)=>add(r,1,false));
+      toast("Added to cart"); }}>Add selected to cart</Button>
+   </div></section>}
 
   {/* Recommend */}
   <section id="recommend" className="scroll-mt-32 mt-6">

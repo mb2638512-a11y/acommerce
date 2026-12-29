@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { runAutomation } from "@/lib/automation";
+import { warmPopularFeeds } from "@/lib/feeds";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
 
 // Automation cron endpoint. CRON_SECRET env secret set na ho to locked (503).
@@ -28,8 +29,13 @@ async function handle(req: Request) {
   if (!authorized(req))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const report = await runAutomation();
-    return NextResponse.json({ ok: true, report },
+    // Orders automation + popular feeds D1 cache warm (list auto-sync):
+    // home, feed tabs, aam searches, top categories pehle se taaza.
+    const [report, feeds] = await Promise.all([
+      runAutomation(),
+      warmPopularFeeds().catch(() => ({ warmed: 0, failed: -1 })),
+    ]);
+    return NextResponse.json({ ok: true, report: { ...report, feeds } },
       { headers: { "Cache-Control": "no-store" } });
   } catch {
     // Internal detail kabhi bahir nahi.

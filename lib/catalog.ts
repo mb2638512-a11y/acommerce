@@ -262,7 +262,7 @@ export async function aliCall(method:string, extra:Record<string,string>, tries=
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId="",country="PK"):Promise<RemotePage>{
-  const key=`ali|v5|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v6|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const hit=pageCache.get(key);
   const age=hit?Date.now()-hit.at:Infinity;
   if(hit && age<PAGE_TTL) return hit.data;
@@ -297,7 +297,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
       error:"AliExpress App Key/Secret not saved — Boss Cloudflare secrets mein paste karein"};
     return {products:[],total:null,status:lastStatus};
   }
-  const key=`ali|v5|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
+  const key=`ali|v6|${q}|${page}|${size}|${sort}|${fallback}|${categoryId}|${country}`;
   const ctx=await localeCtx(country);
   const feed=!q&&!categoryId&&!fallback;
   const aliSort:Record<string,string>={deals:"min_price,asc","price-asc":"min_price,asc","price-desc":"max_price,desc",
@@ -1233,12 +1233,34 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
   if(!title) return null;
   const skuRaw=res.ae_item_sku_info_dtos??res.ae_item_sku_info_dto??res.sku_info_dtos
     ??base.ae_item_sku_info_dtos;
-  const skus=asArray(skuRaw)
+  // SKU rows mein aksar currency field hi nahi hota — supplier PKR amount
+  // bhejta hai aur wo USD samajh kar dobara rate se multiply ho jata tha
+  // (jacket main Rs 2,626, variant Rs 12,863/17,151, 2026-12-30 video).
+  // Currency pehle SKU row se, na mile to base/result ki currency se.
+  const baseCur=rowCurrencyOf(base)??rowCurrencyOf(res);
+  const baseCentsRaw=toUsdCents(moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"])),baseCur,ctx);
+  const skuRows=asArray(skuRaw);
+  const rawOf=(x:any)=>moneyCents(pick(x,["offer_sale_price","offerSalePrice","sale_price","salePrice",
+    "sku_price","skuPrice","price","app_sale_price"]));
+  const curOf=(x:any)=>rowCurrencyOf(x)??baseCur;
+  // Anchor: base/min qeemat. Variant is se 3 guna se zyada ho aur local
+  // rate se divide karne par anchor ke aas paas aa jaye to wo asal mein
+  // local (PKR) amount tha jo bina label aaya — divide karke theek karo.
+  const converted=skuRows.map((x:any)=>toUsdCents(rawOf(x),curOf(x),ctx)).filter((c:number)=>c>0);
+  const anchor=baseCentsRaw>0?baseCentsRaw:(converted.length?Math.min(...converted):0);
+  const normalizeSku=(rawCents:number,cur:any):number=>{
+    const cents=toUsdCents(rawCents,cur,ctx);
+    if(ctx?.rate&&ctx.rate>10&&anchor>0&&cents>anchor*3){
+      const divided=Math.round(rawCents/ctx.rate);
+      if(divided>=anchor*0.25&&divided<=anchor*3.5) return divided;
+    }
+    return cents;
+  };
+  const skus=skuRows
     .map((x:any)=>{
-      const skuCur=rowCurrencyOf(x);
-      const cents=toUsdCents(moneyCents(pick(x,["offer_sale_price","offerSalePrice","sale_price","salePrice",
-        "sku_price","skuPrice","price","app_sale_price"])),skuCur,ctx);
-      const original=toUsdCents(moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"])),skuCur,ctx);
+      const skuCur=curOf(x);
+      const cents=normalizeSku(rawOf(x),skuCur);
+      const original=normalizeSku(moneyCents(pick(x,["sku_price","skuPrice","original_price","retail_price"])),skuCur);
       const propRows=asArray(x.ae_sku_property_dtos??x.sku_property_list??x.ae_sku_property_dto);
       const props=propRows
         .map((pr:any)=>String(pick(pr,["property_value_definition_name","sku_property_value",
@@ -1254,7 +1276,7 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
     })
     .filter((x:any)=>x._cents>0).sort((a:any,b:any)=>a._cents-b._cents);
   const best=skus.find((x:any)=>x._stock>0)||skus[0];
-  const baseCents=toUsdCents(moneyCents(pick(base,["sale_price","price","min_price","offer_sale_price"])),rowCurrencyOf(base),ctx);
+  const baseCents=baseCentsRaw;
   // Main qeemat sab se sasti SKU se (list/feed ki min qeemat jaisi) —
   // best in-stock SKU mehnga ho to detail feed se alag na ho. Order ke
   // liye skuId phir bhi best in-stock wala rehta hai.

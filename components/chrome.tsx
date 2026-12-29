@@ -84,7 +84,7 @@ export function Chrome(){
    </div>}
   {showTop&&<button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}
    aria-label="Back to top"
-   className="fixed bottom-20 md:bottom-6 left-4 z-[60] bg-zinc-900 text-white rounded-full p-3 shadow-2xl">
+   className="fixed bottom-40 md:bottom-6 left-4 z-[60] bg-zinc-900 text-white rounded-full p-3 shadow-2xl">
    <ArrowUp size={18}/></button>}
   {compare.length>0&&!openCompare&&<div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[55] bg-zinc-900 text-white rounded-full pl-4 pr-2 py-2 flex items-center gap-3 shadow-2xl">
    <span className="text-sm font-bold inline-flex items-center gap-1.5"><Scale size={16}/>{compare.length} to compare</span>

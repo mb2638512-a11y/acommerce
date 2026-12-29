@@ -53,7 +53,12 @@ export async function produceHome(country = "PK") {
     getAliCategories(0).catch(() => null),
   ]);
   const flash = (deals?.products || []).filter(p => p.compareAtCents > p.priceCents).slice(0, 16);
-  const topCats = (cats?.categories || []).filter(c => c.parentId === "0" || c.parentId === "").slice(0, 16);
+  const seenCat = new Set<string>();
+  const topCats = (cats?.categories || [])
+    .filter(c => c.parentId === "0" || c.parentId === "")
+    .filter(c => { const k = String(c.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+      if (!k || seenCat.has(k)) return false; seenCat.add(k); return true; })
+    .slice(0, 16);
   const banners = flash.slice(0, 5).map(p => ({
     title: p.category, imageUrl: p.imageUrl, category: p.category,
     discount: Math.round((1 - p.priceCents / p.compareAtCents) * 100),

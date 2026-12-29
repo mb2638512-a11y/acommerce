@@ -60,15 +60,18 @@ export async function quoteItems(rawItems:any[],country:string):
     const b=priceProduct(costCents,originalCostCents,
       {category:p.category,freightCents:freightEstimated?null:freightCents,
        ...(settings?{settings}:{})});
+    // Checkout qeemat bilkul wahi jo detail/cart mein dikhi (ek hi
+    // pricing source) — asal freight qeemat nahi badalti, sirf snapshot.
+    const sellPriceCents=variant?.priceCents||p.priceCents||b.priceCents;
     items.push({id:p.id,
       name:variant?.label&&variant.label!=="Standard"
         ?`${p.name} (${variant.label})`:p.name,qty,
-      priceCents:b.priceCents,
+      priceCents:sellPriceCents,
       cartPriceCents:Math.max(0,Number(i?.priceCents)||0),
       costCents,freightCents:b.freightCents,
       freightEstimated:b.freightEstimated,
       freeDelivery:!b.freightEstimated&&b.freightCents===0,
-      feeCents:b.feeCents,profitCents:b.profitCents,
+      feeCents:b.feeCents,profitCents:sellPriceCents-costCents-b.freightCents-b.feeCents,
       marginPercent:b.marginPercent,originalCostCents,
       source:p.source,externalId:p.externalId,
       skuId:variant?.skuId||p.skuId,skuAttr:variant?.skuAttr||p.skuAttr});

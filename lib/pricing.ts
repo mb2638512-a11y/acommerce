@@ -76,12 +76,18 @@ export function priceProduct(costCents: number, originalCostCents = 0,
   if (cost <= 0) return { costCents: 0, originalCostCents: original,
     freightCents: 0, freightEstimated: false, feeCents: 0, profitCents: 0,
     marginPercent: margin, priceCents: 0, compareAtCents: 0, capped: false };
-  // Asal freight mile (0 = supplier free shipping) to wahi, warna estimate.
+  // EK HI PRICING SOURCE (Boss 2026-12-30): sell price hamesha cost +
+  // freight ESTIMATE se banti hai — feed, detail, cart, checkout sab par
+  // ek jaisi. Asal supplier freight (detail/checkout par milti hai) qeemat
+  // KABHI nahi badalti; wo sirf profit/admin hisaab mein jati hai.
+  // Pehle detail par asal freight jud kar qeemat feed se 5-6 guna ho jati
+  // thi (softball feed Rs 689, detail Rs 4,009).
   const hasActual = opts.freightCents != null && Number.isFinite(opts.freightCents);
   const freight = hasActual ? Math.max(0, Math.round(opts.freightCents!))
     : estimateFreightCents(cost, opts.category || "", s);
+  const priceFreight = estimateFreightCents(cost, opts.category || "", s);
   const denom = Math.max(0.1, 1 - margin / 100 - s.paymentFeePercent / 100);
-  let price = psychRoundUp(Math.ceil((cost + freight) / denom));
+  let price = psychRoundUp(Math.ceil((cost + priceFreight) / denom));
   // Cap: supplier original se upar kabhi nahi. Cap lage to neeche wala
   // .49/.99 taake asal discount bhi dikhe aur qeemat hadd ke andar rahe.
   let capped = false;

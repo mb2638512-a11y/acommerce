@@ -12,6 +12,7 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
  const [products,setProducts]=useState<any[]>([]);
  const [loading,setLoading]=useState(true); const [loadingMore,setLoadingMore]=useState(false);
  const [err,setErr]=useState(false); const [hasMore,setHasMore]=useState(false);
+ const [settled,setSettled]=useState(false);
  const [meta,setMeta]=useState<any>(null);
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
@@ -20,9 +21,9 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
  const load=useCallback(async(append:boolean)=>{
   const key=deps.join("|"); keyRef.current=key;
   if(busyRef.current&&append) return; busyRef.current=true;
-  if(append) setLoadingMore(true); else { setLoading(true); setErr(false); }
+  if(append) setLoadingMore(true); else { setLoading(true); setErr(false); setSettled(false); }
   try{
-   const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),12_000);
+   const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),8_000);
    const r=await fetch(makeUrl(append?offsetRef.current:0,PAGE),{signal:ac.signal});
    clearTimeout(kill);
    if(!r.ok) throw new Error("load");
@@ -45,6 +46,7 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
     return load(true);
    }
    if(fresh.length>=PAGE/2) emptyStreakRef.current=0;
+   if(!append) setSettled(true);
   }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },deps); // eslint-disable-line
@@ -56,21 +58,21 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
  },[load,products.length,dataSaver]);
- return {products,loading,loadingMore,err,hasMore,meta,sentinelRef,
+ return {products,loading,loadingMore,err,hasMore,meta,sentinelRef,settled,
   retry:()=>load(false),dataSaver};
 }
 
 export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
  feed:ReturnType<typeof useProductFeed>; emptyTitle:string; emptyText:string;
  emptyAction?:React.ReactNode; endText?:string}){
- const {products,loading,loadingMore,err,hasMore,meta,sentinelRef,retry,dataSaver}=feed;
+ const {products,loading,loadingMore,err,hasMore,meta,sentinelRef,retry,dataSaver,settled}=feed;
  const corrected=meta?.searchedFor&&meta?.originalQuery&&
   meta.searchedFor.toLowerCase()!==String(meta.originalQuery).toLowerCase();
  return <section>
   {corrected&&products.length>0&&<p className="mb-3 text-sm font-semibold text-zinc-500">
    Showing results for <b className="text-zinc-800">“{meta.searchedFor}”</b>
    {" "}instead of “{meta.originalQuery}”.</p>}
-  {loading&&products.length===0?<ProductGridSkeleton count={dataSaver?4:8}/>
+  {(loading||!settled)&&products.length===0&&!err?<ProductGridSkeleton count={4}/>
   :err?<div className="py-16 text-center px-2">
     <RefreshCw className="mx-auto text-zinc-300" size={44}/>
     <p className="mt-3 font-black text-lg">Products could not load</p>
@@ -86,7 +88,7 @@ export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
     {products.map((p,i)=><ProductCard key={p.id} p={p} i={i}/>)}
    </div>}
   <div ref={sentinelRef} aria-live="polite">
-   {loadingMore&&<div className="mt-4"><ProductGridSkeleton count={4}/></div>}
+   {loadingMore&&<div className="mt-4"><p className="text-center text-xs font-bold text-zinc-400 py-2 animate-pulse">Loading more products…</p><ProductGridSkeleton count={2}/></div>}
    {!loading&&!loadingMore&&products.length>0&&!hasMore&&
     <p className="text-center text-sm font-semibold text-zinc-500 py-6">
      {endText||"You have seen everything here."}</p>}

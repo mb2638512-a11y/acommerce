@@ -35,10 +35,13 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  },[]);
  const fmt=(cents:number)=>{
    if(info.currency==="USD"||!fx.rate) return money(cents);
+   // Saaf round qeemat (Boss): bari rate wali currency (PKR/INR/JPY…)
+   // mein decimals nahi — Rs 689, Rs 688.93 kabhi nahi.
+   const digits=fx.rate>=20?0:2;
    try{ return new Intl.NumberFormat(info.locale,{style:"currency",currency:info.currency,
-     maximumFractionDigits:["JPY","KRW","VND","IDR","CLP","COP"].includes(info.currency)?0:2})
+     minimumFractionDigits:digits,maximumFractionDigits:digits})
      .format((cents/100)*fx.rate); }
-   catch{ return `${info.currency} ${((cents/100)*fx.rate).toFixed(2)}`; }
+   catch{ return `${info.currency} ${((cents/100)*fx.rate).toFixed(digits)}`; }
  };
  // Data Saver sirf system ka kaam hai — user ko koi button/indicator nahi.
  // Net speed khud track hoti hai: 500 Kbps se neeche ON, upar OFF (650 se

@@ -3,7 +3,7 @@
 :root { color-scheme: light; --ms-css:1; }
 html.dark { color-scheme: dark; }
 body { background:#faf9fc; color:#171321; font-family:var(--font-sans); }
-.glass { background:rgba(255,255,255,.86); backdrop-filter:blur(14px); color:#171321; }
+.glass { background:#ffffff; color:#171321; }
 .grad { background:linear-gradient(120deg,#6d28d9,#db2777 55%,#f59e0b); }
 .grad-text { background:linear-gradient(120deg,#6d28d9,#db2777); -webkit-background-clip:text; background-clip:text; color:transparent; }
 .no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{scrollbar-width:none}
@@ -21,8 +21,8 @@ html.dark body { background:#12101a; color:#f2f0f8; }
 html.dark img { background:#262138; }
 html.dark .bg-white, html.dark .bg-white\/95, html.dark .bg-white\/90,
 html.dark .bg-white\/80 { background-color:#1d1a2b !important; }
-html.dark .bg-\[\#faf9fc\]\/95 { background-color:rgba(18,16,26,.95) !important; }
-html.dark .glass { background:rgba(29,26,43,.92); color:#f2f0f8; }
+html.dark .bg-\[\#faf9fc\] { background-color:#12101a !important; }
+html.dark .glass { background:#1d1a2b; color:#f2f0f8; }
 html.dark .text-zinc-900, html.dark .text-zinc-800, html.dark .text-zinc-700 { color:#f2f0f8 !important; }
 html.dark .text-zinc-600, html.dark .text-zinc-500 { color:#c3bed8 !important; }
 html.dark .text-zinc-400 { color:#a29bbe !important; }

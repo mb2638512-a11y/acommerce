@@ -39,7 +39,7 @@ function HomeInner(){
  const [countdown,setCountdown]=useState("");
  const [imgResults,setImgResults]=useState<any[]|null>(null);
  const [imgBusy,setImgBusy]=useState(false); const [imgErr,setImgErr]=useState("");
- const [loadErr,setLoadErr]=useState(false);
+ const [loadErr,setLoadErr]=useState(false); const [settledKey,setSettledKey]=useState("");
  const [minDiscount,setMinDiscount]=useState(0); const [brand,setBrand]=useState("");
  const [voiceOn,setVoiceOn]=useState(false);
  const [personal,setPersonal]=useState<Interests|null>(null); const [personalReady,setPersonalReady]=useState(false);
@@ -55,6 +55,11 @@ function HomeInner(){
  const suggestAbortRef=useRef<AbortController|null>(null);
  const [loadMoreErr,setLoadMoreErr]=useState(false);
  const searching=!!(q.trim()||cat||catId);
+ // Footer feed ke beech mein kabhi nahi: jab tak products load ho rahe
+ // hain ya aage aur hain, layout footer chhupa rehta hai.
+ useEffect(()=>{ const f=document.querySelector("footer") as HTMLElement|null;
+  if(f) f.style.display=(loading||loadingMore||hasMore)?"none":"";
+  return ()=>{ if(f) f.style.display=""; }; },[loading,loadingMore,hasMore]);
  const personalized=!searching&&feed==="foryou"&&!!personal?.keyword;
  const effMax=!searching&&feed==="under5"?5:!searching&&feed==="under10"?10:max;
  const effMinDiscount=!searching&&feed==="mega"?Math.max(minDiscount,1):minDiscount;
@@ -75,7 +80,7 @@ function HomeInner(){
   if(flying) return flying;
   // 10s timeout: slow net par skeleton hamesha nahi phansta — fail par
   // session-cached products rehte hain, warna saaf Retry dikhta hai.
-  const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),10_000);
+  const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),7_000);
   const job=fetch(url,{signal:ac.signal}).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
    .then(d=>{ if(d?.products?.length) pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
    .finally(()=>{ clearTimeout(kill); inflightRef.current.delete(url); });
@@ -115,7 +120,10 @@ function HomeInner(){
   const t=setTimeout(()=>{
    fetchPage(buildUrl(0)).then(d=>{
     if(queryKeyRef.current!==key) return;
-    const r=applyPage(d,false); setLoading(false); setLoadErr(false);
+    // Khaali jawab par purane products na urao (No products flash bug):
+    // cache/products mojood hon to wahi rehne do, settled bhi na karo.
+    if(!(d.products||[]).length&&cached?.products?.length){ setLoading(false); return; }
+    const r=applyPage(d,false); setLoading(false); setLoadErr(false); setSettledKey(key);
     try{ sessionStorage.setItem(`ms-feed:${key}`,JSON.stringify(
      {products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
       hasMore:r.hasMore,categories:d.categories||[]})); }catch{}
@@ -295,7 +303,7 @@ function HomeInner(){
  ];
  return <div>
   {/* Sticky search */}
-  <section className="sticky top-14 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 bg-[#faf9fc]/95 backdrop-blur">
+  <section className="sticky top-14 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 bg-[#faf9fc]">
    <div className="flex gap-2">
     <div className="relative flex-1">
      <label className="flex items-center gap-2 bg-white rounded-full pl-4 pr-1 h-11 border-2 border-violet-500/70">
@@ -459,7 +467,7 @@ function HomeInner(){
    <div className="flex items-center gap-2"><h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
    <Link href="/categories" className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">See all <ChevronRight size={13}/></Link></div>
    <div className="mt-2 flex gap-3 overflow-x-auto no-scrollbar pb-1">
-    {[...new Set<string>(home?.categories?.length?home.categories.map((c:any)=>c.name):cats)].slice(0,20).map((name:string)=>{
+    {(()=>{const seen=new Set<string>();return (home?.categories?.length?home.categories.map((c:any)=>c.name):cats).map((n:string)=>String(n).trim()).filter((n:string)=>{const k=n.toLowerCase().replace(/\s+/g,' ');if(!k||seen.has(k))return false;seen.add(k);return true;});})().slice(0,20).map((name:string)=>{
      const Icon=catIcon(name);
      return <button key={name} onClick={()=>pickCat(name)} className="shrink-0 w-[72px] text-center">
       <span className="mx-auto w-14 h-14 rounded-full bg-white border border-violet-100 text-violet-600 grid place-items-center shadow-sm"><Icon size={23}/></span>
@@ -524,11 +532,13 @@ function HomeInner(){
    {uniq(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
   </section>
   {!imgResults&&products.length>0&&<div ref={sentinelRef} className="mt-4" aria-live="polite">
-   {loadingMore&&<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading more products">
-    {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
-     <div className="aspect-square bg-zinc-100"/><div className="p-3 space-y-2">
+   {loadingMore&&<div aria-label="Loading more products">
+    <p className="text-center text-xs font-bold text-zinc-400 py-2 animate-pulse">Loading more products…</p>
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
+    {Array.from({length:2}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
+     <div className="aspect-[4/3] bg-zinc-100"/><div className="p-3 space-y-2">
      <div className="h-3 w-full bg-zinc-100 rounded"/><div className="h-3 w-2/3 bg-zinc-100 rounded"/></div></div>)}
-   </div>}
+    </div></div>}
    {loadMoreErr&&<div className="text-center py-4">
     <p className="text-sm text-zinc-500">More products could not load.</p>
     <Button className="mt-2" variant="outline" onClick={()=>loadMore()}>Try again</Button></div>}
@@ -536,7 +546,7 @@ function HomeInner(){
     You have seen everything here. Try a search for more.</p>}
   </div>}
   {loading&&products.length===0&&<div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
-   {Array.from({length:dataSaver?4:8}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
+   {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
     <div className="aspect-square bg-zinc-100"/>
     <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
     <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
@@ -546,7 +556,7 @@ function HomeInner(){
    <p className="mt-3 font-black text-lg">Could not load products</p>
    <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
    <Button className="mt-4" onClick={()=>setRefreshTick(v=>v+1)}>Retry</Button></div>}
-  {!loading&&!loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center px-2">
+  {!loading&&!loadErr&&settledKey===paramsKey&&products.length===0&&!imgResults&&<div className="py-16 text-center px-2">
    <PackageSearch className="mx-auto text-zinc-300" size={48}/>
    <p className="mt-3 font-black text-lg">No products found</p>
    <p className="text-sm text-zinc-500 mt-1 max-w-md mx-auto">{chips.length
@@ -569,7 +579,7 @@ function HomeInner(){
       className="rounded-full border border-violet-100 bg-white px-3 py-1.5 text-xs font-semibold">{t}</button>)}
    </div></div>}
 
-  <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
+  {!loading&&!loadingMore&&!hasMore&&products.length>0&&<section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
    <h2 className="text-xl font-black flex items-center gap-2"><Gift size={20}/>Get offers first</h2>
    <p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
    <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault();
@@ -577,7 +587,7 @@ function HomeInner(){
     setMsg(r.ok?"Subscribed. Welcome to Museshop!":"Enter a valid email.");}}>
     <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com"
      className="flex-1 h-11 rounded-full px-4 text-zinc-900 outline-none text-sm min-w-0"/>
-    <Button type="submit">Join</Button></form>{msg&&<p className="mt-2 text-sm">{msg}</p>}</section>
+    <Button type="submit">Join</Button></form>{msg&&<p className="mt-2 text-sm">{msg}</p>}</section>}
 
   {/* Filter drawer */}
   {open&&<div className="fixed inset-0 z-50 bg-black/40" onClick={()=>setOpen(false)}>

@@ -209,9 +209,9 @@ export async function applyFreightCache(products:Product[],country:string):Promi
   return products.map(p=>{
     const rec=p.externalId?map.get(p.externalId):null;
     if(!rec) return p;
-    const b=pricer()(p.costCents,p.originalCostCents||0,
-      {category:p.category,freightCents:rec.freightCents});
-    return {...p,...b,freeDelivery:rec.freightCents===0,
+    // Qeemat yahan NAHI badalti (ek hi pricing source) — sirf free tag
+    // aur delivery din asal freight se.
+    return {...p,freeDelivery:rec.freightCents===0,
       ...(rec.minDays||rec.maxDays
         ?{deliveryDays:`${rec.minDays??rec.maxDays}-${rec.maxDays??rec.minDays}`}:{})};
   });
@@ -1418,19 +1418,29 @@ export async function getLiveProduct(id:string,country="PK"){
         }
       }
       if(rec){
-        const b=pricer()(product.costCents,product.originalCostCents||0,
-          {category:product.category,freightCents:rec.freightCents});
-        product={...product,...b,freeDelivery:rec.freightCents===0,
+        // Asal freight se sirf free tag + delivery din; qeemat feed wali
+        // hi rehti hai (ek hi pricing source, Boss 2026-12-30).
+        product={...product,freeDelivery:rec.freightCents===0,
           ...(rec.minDays||rec.maxDays
-            ?{deliveryDays:`${rec.minDays??rec.maxDays}-${rec.maxDays??rec.minDays}`}:{}),
-          ...(product.variants?{variants:product.variants.map(v=>{
-            const vb=pricer()(v.costCents,v.originalCostCents||0,
-              {category:product!.category,freightCents:rec!.freightCents});
-            return {...v,priceCents:vb.priceCents,freightCents:vb.freightCents,
-              freightEstimated:false,feeCents:vb.feeCents,
-              profitCents:vb.profitCents,marginPercent:vb.marginPercent};})}:{})};
+            ?{deliveryDays:`${rec.minDays??rec.maxDays}-${rec.maxDays??rec.minDays}`}:{})};
       }
     }catch{ /* freight na mile to estimate, tag nahi */ }
+  }
+  // Feed mein jo qeemat dikhi, detail par bilkul wahi: listed product
+  // index/cache mein ho to main price/cost/compare wahi se (detail SKU
+  // cost list cost se alag ho sakta hai — customer ko farq kabhi nahi).
+  if(product&&product.externalId){
+    let listed:Product|null=null;
+    const idx=productIndex.get(product.externalId);
+    if(idx&&Date.now()-idx.at<PRODUCT_INDEX_TTL) listed=idx.product;
+    if(!listed) for(const {data} of pageCache.values()){
+      listed=data.products.find(p=>p.externalId===product!.externalId&&p.priceCents>0)||null;
+      if(listed) break;
+    }
+    if(listed&&listed.priceCents>0&&listed.id!==undefined)
+      product={...product,costCents:listed.costCents,
+        priceCents:listed.priceCents,compareAtCents:listed.compareAtCents,
+        originalCostCents:listed.originalCostCents};
   }
   if(product) indexProducts([product]);
   let related:Product[]=[]; let moreToLove:Product[]=[];

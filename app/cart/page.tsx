@@ -37,7 +37,7 @@ export default function Cart(){
      className="font-semibold text-sm line-clamp-2">{i.name}</Link>
     {i.variantLabel&&<p className="text-xs text-zinc-500 mt-0.5">{i.variantLabel}</p>}
     <p className="mt-1 text-xs font-bold text-emerald-600 inline-flex items-center gap-1">
-     <Truck size={13}/>Free delivery to {countryName} — included in price</p>
+     <Truck size={13}/>Delivery to {countryName} included in price — no delivery charge</p>
     <div className="mt-2 flex items-center gap-2 flex-wrap">
      {!savedRow&&<div className="flex items-center border rounded-full text-sm">
       <button className="w-8 h-8" aria-label="Decrease quantity"
@@ -60,8 +60,8 @@ export default function Cart(){
 
  return <div className="pb-4">
   <PageHead title="Your cart"
-   sub={count?`${count} item${count>1?"s":""} · Free delivery on this order`
-             :"Free delivery on every order"}/>
+   sub={count?`${count} item${count>1?"s":""} · No delivery charge on this order`
+             :"Delivery included in price"}/>
   {cart.length===0&&saved.length===0
    ?<div className="mt-6 bg-white rounded-3xl border border-violet-50 py-16 text-center px-4">
      <ShoppingBag className="mx-auto text-zinc-300" size={48}/>

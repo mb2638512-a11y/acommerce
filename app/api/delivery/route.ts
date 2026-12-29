@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { freightQuote } from "@/lib/ds";
 import { getLiveProduct } from "@/lib/catalog";
 import { countryInfo, isSupportedCountry } from "@/lib/countries";
+import { getFreight, saveFreight } from "@/lib/freight-cache";
 
 // Public delivery estimate: sirf din (days) jate hain — freight cost kabhi
 // public nahi (customer se delivery charge nahi lena, cost internal hai).
@@ -23,9 +24,20 @@ export async function GET(req: Request) {
     : id ? [{ id, qty }] : [];
   if (!items.length) return NextResponse.json({ error: "Missing product" }, { status: 400 });
   const perItem = await Promise.all(items.map(async i => {
+    // Pehle asal freight cache (product+mulk), phir real-time query.
+    const cached = await getFreight(i.id, country).catch(() => null);
+    if (cached) return { minDays: cached.minDays, maxDays: cached.maxDays,
+      freightCents: cached.freightCents };
     const { options } = await freightQuote(i.id, i.qty, country);
+    const priced = options.filter(o => o.freightCents != null)
+      .sort((a, b) => (a.freightCents ?? 0) - (b.freightCents ?? 0));
+    if (priced.length) await saveFreight({ productId: i.id, country,
+      freightCents: priced[0].freightCents!, service: priced[0].service,
+      minDays: priced[0].minDays, maxDays: priced[0].maxDays,
+      source: "freight-query", checkedAt: Date.now() }).catch(() => {});
     const best = options.sort((a, b) => (a.minDays ?? a.maxDays ?? 999) - (b.minDays ?? b.maxDays ?? 999))[0];
-    if (best) return best;
+    if (best) return { ...best,
+      freightCents: priced.length ? priced[0].freightCents : null };
     // Freight API jawab na de to product detail ka asal deliveryDays
     // (supplier logistics data) — andaza phir bhi nahi, data na ho to null.
     const { product } = await getLiveProduct(i.id, country).catch(() => ({ product: null }));
@@ -41,6 +53,8 @@ export async function GET(req: Request) {
     // Sach: customer se delivery charge 0 hai (hamari policy, qeemat mein
     // shamil). Supplier freight cost internal hai, customer par nahi.
     deliveryChargeCents: 0,
+    // Free delivery tag sirf tab jab har item ka asal freight 0 verify ho.
+    freeDelivery: perItem.every(o => (o as any)?.freightCents === 0),
     country, countryName: countryInfo(country).name,
   }, { headers: { "Cache-Control": "no-store" } });
 }

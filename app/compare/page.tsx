@@ -15,7 +15,7 @@ export default function Compare(){
   ["Sold",p=>p.soldCount?Number(p.soldCount).toLocaleString():"—"],
   ["Category",p=>p.category||"—"],
   ["Brand",p=>p.brand||"—"],
-  ["Delivery",()=>`Free delivery to ${countryName} (included in price)`],
+  ["Delivery",()=>`Delivery to ${countryName} included in price`],
  ];
  return <div className="pb-4">
   <PageHead title="Compare products"

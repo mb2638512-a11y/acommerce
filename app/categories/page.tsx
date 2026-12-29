@@ -1,7 +1,7 @@
 "use client"; import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Search, ChevronRight, ChevronDown, LayoutGrid, RefreshCw,
- Shirt, Home as HomeIcon, Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag } from "lucide-react";
+ Shirt, Truck, Home as HomeIcon, Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag } from "lucide-react";
 import { PageHead } from "@/components/page-head"; import { Button } from "@/components/ui/button";
 
 const catIcon=(n:string)=>{ const s=n.toLowerCase();
@@ -75,6 +75,11 @@ export default function Categories(){
  return <div className="pb-4">
   <PageHead title="Categories"
    sub="Every category syncs live. Tap one to see its products."/>
+  <Link href="/free-delivery" className="mt-3 flex items-center gap-3 bg-emerald-50 border border-emerald-100 rounded-3xl p-4">
+   <span className="w-12 h-12 rounded-full bg-emerald-600 text-white grid place-items-center shrink-0"><Truck size={22}/></span>
+   <span className="min-w-0"><span className="block font-black">Free Delivery</span>
+   <span className="block text-xs text-zinc-500">Only products with verified free shipping to your country</span></span>
+   <ChevronRight size={18} className="ml-auto text-zinc-400 shrink-0"/></Link>
   <label className="mt-4 flex items-center gap-2 bg-white rounded-full pl-4 pr-4 h-11 border-2 border-violet-500/70">
    <Search size={18} className="text-violet-600 shrink-0"/>
    <input value={q} onChange={e=>setQ(e.target.value)}

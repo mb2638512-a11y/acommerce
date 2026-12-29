@@ -31,8 +31,11 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
    <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
     <span className="text-base font-black text-rose-600">{fmt(p.priceCents)}</span>
     {d>0&&<s className="text-[11px] text-zinc-400">{fmt(p.compareAtCents)}</s>}</div>
-   <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-    <Truck size={12}/>Free delivery to {countryName}</p>
+   {p.freeDelivery
+    ?<p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+      <Truck size={12}/>Free delivery to {countryName}</p>
+    :<p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-zinc-400">
+      <Truck size={12}/>Delivery included in price</p>}
    <div className="mt-auto pt-2 flex gap-1.5">
     <Button size="sm" className="flex-1 h-9 text-xs min-w-0" onClick={()=>add?.(p,1,true)}>
      <ShoppingCart size={13}/>Add</Button>

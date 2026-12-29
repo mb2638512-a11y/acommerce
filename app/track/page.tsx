@@ -114,7 +114,7 @@ function TrackInner(){
      <Truck size={16} className="text-emerald-600"/>
      Estimated delivery: {estimate.minDays!=null&&estimate.maxDays!=null
        ?`${estimate.minDays}–${estimate.maxDays} days`
-       :`${estimate.maxDays??estimate.minDays} days`} · Free delivery</p>}
+       :`${estimate.maxDays??estimate.minDays} days`} · No delivery charge</p>}
 
     {o.status!=="cancelled"&&<>
      <div className="flex gap-1 my-4">{STEPS.map(([st],i)=>

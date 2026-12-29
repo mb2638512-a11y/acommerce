@@ -6,6 +6,7 @@ import { getD1Raw } from "./orders";
 import { countryInfo } from "./countries";
 import { fxRate } from "./fx";
 import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
+import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
 
 // Mulk/currency context: supplier ko countryCode + currency jata hai taake
 // offer/qeemat us mulk ke hisaab se aaye. Qeemat ka base hamesha USD cents
@@ -191,16 +192,38 @@ function aliRow(raw:any, category="Museshop", ctx?:LocaleCtx, freightOverride?:n
   if(topCatId||subCatId) productRowsWithCatId++;
   else { const ck=Object.keys(p).filter(k=>/categor|cate/i.test(k));
     if(ck.length) lastProductCatKeys=ck.slice(0,20); }
+  const freightActual=freightOverride!==undefined?freightOverride:rowFreightCents(p,rowCur,ctx);
   return { id:`ms-${id}`, name:title,
     description:title,
     // Public label par supplier ka naam kabhi nahi.
     category:/aliexpress/i.test(rawCategory)?"Museshop":rawCategory,
     ...price(costCents,toUsdCents(moneyCents(pick(p,["targetOriginalPrice","target_original_price",
       "originalPrice","original_price","maxPrice","max_price"])),rowCur,ctx),
-      {category:rawCategory,freightCents:freightOverride!==undefined?freightOverride:rowFreightCents(p,rowCur,ctx)}), stock:99, sku:`MS-${id}`,
+      {category:rawCategory,freightCents:freightActual}), stock:99, sku:`MS-${id}`,
     imageUrl, rating:Math.round(rating*10)/10, ...(brandRaw&&!/aliexpress/i.test(brandRaw)&&!/^(none|no brand|unbranded|other)$/i.test(brandRaw)?{brand:brandRaw}:{}),
     ...(sold>0?{soldCount:sold}:{}),
-    source:"aliexpress", externalId:id, active:true };
+    source:"aliexpress", externalId:id, active:true,
+    // Free delivery tag sirf asal supplier free shipping par (freight 0
+    // verify ho). Pata na ho to tag nahi — jhoot nahi.
+    ...(freightActual===0?{freeDelivery:true}:{}) };
+}
+// List products par asal freight cache lagao: jis product ka asal
+// freight is mulk ke liye pehle verify ho chuka hai, uski qeemat usi
+// asal fee se dobara banti hai (estimate ki jagah) aur free delivery
+// tag sirf freight 0 par lagta hai. Cache na ho to estimate + no tag.
+export async function applyFreightCache(products:Product[],country:string):Promise<Product[]>{
+  if(!products.length) return products;
+  const map=await getFreightBatch(products.map(p=>p.externalId||""),country).catch(()=>new Map());
+  if(!map.size) return products;
+  return products.map(p=>{
+    const rec=p.externalId?map.get(p.externalId):null;
+    if(!rec) return p;
+    const b=pricer()(p.costCents,p.originalCostCents||0,
+      {category:p.category,freightCents:rec.freightCents});
+    return {...p,...b,freeDelivery:rec.freightCents===0,
+      ...(rec.minDays||rec.maxDays
+        ?{deliveryDays:`${rec.minDays??rec.maxDays}-${rec.maxDays??rec.minDays}`}:{})};
+  });
 }
 // ds.text.search ki list har shape mein nikaalo: products array,
 // products.product array, data.products, items/item/list, single object…
@@ -325,7 +348,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   const list=extractProductList(result);
   const mapped=list.map((p:any)=>aliRow(p,"Museshop",ctx));
   const seenIds=new Set<string>();
-  const products:Product[]=mapped.filter(p=>{
+  let products:Product[]=mapped.filter(p=>{
     if(p.priceCents<=0||!p.externalId||seenIds.has(p.id)) return false;
     if(isHaramText(`${p.name} ${p.category}`)) return false;
     seenIds.add(p.id); return true;
@@ -333,6 +356,7 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   const totalRaw=pick(result,["totalCount","total_record_count","total_count","total","recordCount","count"])
     ??pick(wrap,["totalCount","total_record_count","total_count","total"]);
   const total=totalRaw!=null&&Number.isFinite(Number(totalRaw))?Number(totalRaw):null;
+  products=await applyFreightCache(products,ctx.country);
   indexProducts(products);
   // Products se mili categories isolate marne se pehle D1 mein jama karo
   // (throttle: 60s mein ek dafa, kam az kam 10 nayi hon tab).
@@ -1356,6 +1380,48 @@ export async function getLiveProduct(id:string,country="PK"){
            deliveryDays:product.deliveryDays||fallback.deliveryDays}
         :fallback;
     }else if(product&&product.priceCents<=0) product=null;
+  }
+  // Asal freight real-time: pehle D1 cache (product+mulk), na ho to
+  // supplier freight query. Fee qeemat mein add hoti hai (customer ko
+  // checkout par delivery charge nahi), free tag sirf asal 0 par.
+  // Query fail/shape alag ho to estimate rehta hai, tag nahi lagta.
+  if(product&&product.externalId){
+    try{
+      let rec=await getFreight(product.externalId,ctx.country).catch(()=>null);
+      if(!rec){
+        const { freightQuote }=await import("./ds");
+        const q=await Promise.race([
+          freightQuote(product.externalId,1,ctx.country,product.skuId),
+          new Promise<null>(r=>setTimeout(()=>r(null),6000))]);
+        const opts=(q?.options||[]).filter(o=>o.freightCents!=null)
+          .sort((a,b)=>(a.freightCents??0)-(b.freightCents??0));
+        if(opts.length){
+          const best=opts[0];
+          rec={productId:product.externalId,country:ctx.country,
+            freightCents:best.freightCents!,service:best.service,
+            minDays:best.minDays,maxDays:best.maxDays,
+            source:"freight-query",checkedAt:Date.now()};
+          await saveFreight(rec).catch(()=>{});
+        } else if(q?.options?.length&&!product.deliveryDays){
+          const o=q.options[0];
+          if(o.minDays||o.maxDays)
+            product={...product,deliveryDays:`${o.minDays??o.maxDays}-${o.maxDays??o.minDays}`};
+        }
+      }
+      if(rec){
+        const b=pricer()(product.costCents,product.originalCostCents||0,
+          {category:product.category,freightCents:rec.freightCents});
+        product={...product,...b,freeDelivery:rec.freightCents===0,
+          ...(rec.minDays||rec.maxDays
+            ?{deliveryDays:`${rec.minDays??rec.maxDays}-${rec.maxDays??rec.minDays}`}:{}),
+          ...(product.variants?{variants:product.variants.map(v=>{
+            const vb=pricer()(v.costCents,v.originalCostCents||0,
+              {category:product!.category,freightCents:rec!.freightCents});
+            return {...v,priceCents:vb.priceCents,freightCents:vb.freightCents,
+              freightEstimated:false,feeCents:vb.feeCents,
+              profitCents:vb.profitCents,marginPercent:vb.marginPercent};})}:{})};
+      }
+    }catch{ /* freight na mile to estimate, tag nahi */ }
   }
   if(product) indexProducts([product]);
   let related:Product[]=[]; let moreToLove:Product[]=[];

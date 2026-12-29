@@ -285,6 +285,7 @@ function HomeInner(){
    </div></section>; };
  const shortcuts=[
   {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",href:"/deals"},
+  {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",href:"/free-delivery"},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
   {label:"Vouchers",icon:TicketPercent,cls:"bg-amber-50 text-amber-600",href:"/deals#vouchers"},
   {label:"Categories",icon:LayoutGrid,cls:"bg-violet-50 text-violet-600",href:"/categories"},
@@ -361,7 +362,7 @@ function HomeInner(){
     <span className="relative block p-5 sm:p-7 text-white">
      <span className="text-[11px] font-black tracking-widest uppercase bg-rose-600 rounded-md px-2 py-0.5">Sale</span>
      <span className="block mt-2 text-xl sm:text-3xl font-black line-clamp-1">{b.title}</span>
-     {b.discount>0&&<span className="block mt-1 text-sm font-bold">Up to {b.discount}% off · Free delivery to {countryName}</span>}
+     {b.discount>0&&<span className="block mt-1 text-sm font-bold">Up to {b.discount}% off · Delivery included in price</span>}
      <span className="mt-2 inline-flex items-center gap-1 text-xs font-black underline">Shop now <ChevronRight size={13}/></span>
     </span></button>)}
    <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
@@ -371,7 +372,7 @@ function HomeInner(){
 
   {/* Service strip */}
   <section className="mt-3 bg-white rounded-2xl border border-violet-50 grid grid-cols-3 divide-x divide-violet-50 text-center">
-   {[[ShieldCheck,"Safe Payment"],[Truck,`Free delivery to ${countryName}`],[RotateCcw,"Easy Refund"]].map(([Icon,label]:any)=>
+   {[[ShieldCheck,"Safe Payment"],[Truck,"Delivery included in price"],[RotateCcw,"Easy Refund"]].map(([Icon,label]:any)=>
     <div key={label} className="py-2.5 flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-black">
      <Icon size={15} className="text-violet-600"/>{label}</div>)}
   </section>
@@ -620,7 +621,7 @@ function HomeInner(){
     </div></>}
     <h3 className="mt-6 font-bold text-sm">Delivery</h3>
     <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold text-emerald-600">
-     <Truck size={16}/>Free delivery to {countryName} on every order — included in price, no delivery charge at checkout</p>
+     <Truck size={16}/>Delivery to {countryName} included in price — no delivery charge at checkout</p>
     <h3 className="mt-6 font-bold text-sm">Sort</h3>
     <select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3">
      <option value="featured">Best Match</option><option value="trending">Top Sales</option><option value="new">New Arrival</option>

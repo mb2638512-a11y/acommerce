@@ -44,7 +44,9 @@ export async function freightQuote(productId: string, quantity: number,
     x.min_delivery_days != null || x.minDeliveryDays != null ||
     x.max_delivery_days != null || x.maxDeliveryDays != null ||
     x.delivery_days != null || x.deliveryDays != null ||
-    x.estimated_delivery_days != null || x.delivery_time != null);
+    x.estimated_delivery_days != null || x.delivery_time != null ||
+    x.shipping_fee != null || x.freight_fee != null ||
+    x.free_shipping != null || x.is_free_shipping != null);
   const days = (v: any) => { const m = String(v ?? "").match(/\d+/g);
     return m?.length ? Number(m[m.length - 1]) : null; };
   const options = rows.map((x: any) => ({
@@ -52,9 +54,16 @@ export async function freightQuote(productId: string, quantity: number,
     minDays: num(x.min_delivery_days ?? x.minDeliveryDays),
     maxDays: num(x.max_delivery_days ?? x.maxDeliveryDays) ??
       days(x.delivery_days ?? x.deliveryDays ?? x.estimated_delivery_days ?? x.delivery_time),
-    freightCents: (() => { const f = num(x.shipping_fee ?? x.freight_fee ?? x.price ?? x.shipping_fee_format);
+    freightCents: (() => {
+      if (x.free_shipping === true || x.is_free_shipping === true ||
+          x.freeShipping === true) return 0;
+      const raw = x.shipping_fee ?? x.freight_fee ?? x.freight_amount ??
+        x.shipping_amount ?? x.logistics_fee ?? x.delivery_fee ??
+        x.shipping_fee_format ?? x.price;
+      if (typeof raw === "string" && /free/i.test(raw)) return 0;
+      const f = num(raw);
       return f == null ? null : Math.round(f * 100); })(),
-  })).filter((o: FreightOption) => o.minDays != null || o.maxDays != null);
+  })).filter((o: FreightOption) => o.minDays != null || o.maxDays != null || o.freightCents != null);
   return { options };
 }
 

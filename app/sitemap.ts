@@ -5,6 +5,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
  try{
   const catalog=await getLiveCatalog();
   const sellable=catalog.products.filter(p=>p.active&&p.priceCents>0).slice(0,500);
-  return [{url:base,priority:1,changeFrequency:"daily"},{url:`${base}/deals`,priority:.9,changeFrequency:"daily"},{url:`${base}/categories`,priority:.8},{url:`${base}/vouchers`,priority:.6},{url:`${base}/track`,priority:.5},{url:`${base}/contact`,priority:.4},{url:`${base}/refund-policy`,priority:.4},{url:`${base}/shipping-policy`,priority:.4},{url:`${base}/terms`,priority:.3},{url:`${base}/privacy-policy`,priority:.3},...sellable.map(p=>({url:`${base}/product/${p.id}`,priority:.8}))];
+  return [{url:base,priority:1,changeFrequency:"daily"},{url:`${base}/deals`,priority:.9,changeFrequency:"daily"},{url:`${base}/free-delivery`,priority:.85,changeFrequency:"daily"},{url:`${base}/categories`,priority:.8},{url:`${base}/vouchers`,priority:.6},{url:`${base}/track`,priority:.5},{url:`${base}/contact`,priority:.4},{url:`${base}/refund-policy`,priority:.4},{url:`${base}/shipping-policy`,priority:.4},{url:`${base}/terms`,priority:.3},{url:`${base}/privacy-policy`,priority:.3},...sellable.map(p=>({url:`${base}/product/${p.id}`,priority:.8}))];
  }catch{ return [{url:base,priority:1},{url:`${base}/track`,priority:.5}]; }
 }

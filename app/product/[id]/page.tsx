@@ -1,7 +1,7 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils";
 export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
- useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
+ useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate?{...d.estimate,freeDelivery:d.freeDelivery}:null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
    const next=[{id:p.id,name:p.name,priceCents:p.priceCents,compareAtCents:p.compareAtCents,
@@ -82,7 +82,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   <div className="mt-5 border rounded-2xl p-4 text-sm space-y-2">
   <p className="font-bold">Delivery</p>
   <p className="text-zinc-600">Deliver to <b className="text-zinc-800">{countryName}</b></p>
-  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery to ${countryName}: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:`Delivery time to ${countryName} confirmed after order`} · <b className="text-emerald-600">Free delivery</b></p>
+  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery to ${countryName}: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:`Delivery time to ${countryName} confirmed after order`} {(p.freeDelivery||ship?.freeDelivery)?<> · <b className="text-emerald-600">Free delivery</b></>:<> · <b>Delivery included in price</b></>}</p>
   <p className="text-zinc-500">No delivery charge at checkout — delivery is included in the price. Customs duty, if your country charges it, is paid by you.</p>
   {currency!=="USD"&&<p className="text-zinc-500">Prices shown in {currency}{fxStale?" (exchange rate may be a few days old)":""} · you pay in USD at checkout.</p>}
   <p className="text-zinc-500">Secure prepaid payment. Track your order anytime with your Order ID.</p>
@@ -90,14 +90,14 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    you get a reship or a full refund. <Link href="/refund-policy" className="underline font-semibold">Read the refund policy</Link></p>
   <div className="grid grid-cols-2 gap-2 pt-1 text-xs font-semibold">
    <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} className="text-violet-600"/>Secure payment</span>
-   <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-violet-600"/>Free delivery to {countryName}</span>
+   <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-violet-600"/>{p.freeDelivery?`Free delivery to ${countryName}`:"Delivery included in price"}</span>
    <span className="inline-flex items-center gap-1.5"><PackageSearch size={15} className="text-violet-600"/>Order tracking</span>
    <Link href="/refund-policy" className="inline-flex items-center gap-1.5 underline"><RotateCcw size={15} className="text-violet-600"/>Refund policy</Link>
   </div>
  </div></div></div>
  <div className="fixed bottom-14 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5">
   <div className="min-w-0"><p className="font-black">{fmt(priceCents)}</p>
-  <p className="text-[11px] text-emerald-600 font-bold">Free delivery to {countryName}</p></div>
+  <p className={`text-[11px] font-bold ${p.freeDelivery?"text-emerald-600":"text-zinc-400"}`}>{p.freeDelivery?`Free delivery to ${countryName}`:"Delivery included in price"}</p></div>
   <Button className="flex-1 h-11" onClick={()=>openSheet("cart")}>Add to cart</Button>
   <Button variant="outline" className="h-11" onClick={()=>openSheet("buy")}>Buy now</Button>
  </div>
@@ -111,7 +111,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <div className="text-sm space-y-1">
      {p.soldCount?<p><b>{Number(p.soldCount).toLocaleString()}</b> sold</p>:null}
      <p><b>{reviews.length}</b> review{reviews.length===1?"":"s"} on Museshop</p>
-     <p className="text-zinc-500">Free delivery · Secure prepaid payment</p>
+     <p className="text-zinc-500">{p.freeDelivery?"Free delivery":"Delivery included in price"} · Secure prepaid payment</p>
     </div>
    </div>
    {reviews.length===0
@@ -235,7 +235,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      <div className="flex-1 min-w-0">
       <p className="text-xl font-black text-rose-600">{fmt(priceCents)}</p>
       <p className="text-sm text-zinc-500 line-clamp-2">{p.name}</p>
-      <p className="text-xs font-bold text-emerald-600 mt-0.5">Free delivery to {countryName}</p>
+      <p className={`text-xs font-bold mt-0.5 ${p.freeDelivery?"text-emerald-600":"text-zinc-400"}`}>{p.freeDelivery?`Free delivery to ${countryName}`:"Delivery included in price"}</p>
      </div>
      <button aria-label="Close" onClick={()=>setSheet(null)}><X/></button>
     </div>

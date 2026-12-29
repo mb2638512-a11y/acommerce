@@ -5,6 +5,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
  <nav className="hidden lg:flex items-center gap-4 ml-6 text-sm font-bold">
  <Link href="/deals" className="hover:text-violet-700">Deals</Link>
+ <Link href="/free-delivery" className="hover:text-violet-700">Free Delivery</Link>
  <Link href="/categories" className="hover:text-violet-700">Categories</Link>
  <Link href="/vouchers" className="hover:text-violet-700">Vouchers</Link>
  <Link href="/recent" className="hover:text-violet-700">Recently viewed</Link>
@@ -49,7 +50,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
     </div>)}</div>}
    </div>
    {cart.length>0&&<div className="p-5 border-t space-y-2">
-    <p className="text-xs font-bold text-emerald-600 bg-emerald-50 rounded-full px-3 py-1.5 text-center">Free delivery to {countryName} — included in price, no delivery charge</p>
+    <p className="text-xs font-bold text-emerald-600 bg-emerald-50 rounded-full px-3 py-1.5 text-center">Delivery to {countryName} included in price — no delivery charge at checkout</p>
     <p className="flex justify-between text-sm"><span>Subtotal</span><b>{fmt(total)}</b></p>
     <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b className="text-emerald-600">Free</b></p>
     <Link href="/checkout" onClick={()=>setCartOpen(false)}><Button size="lg" className="w-full">Checkout · {fmt(total)}</Button></Link>

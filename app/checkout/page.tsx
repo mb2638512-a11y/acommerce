@@ -1,6 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
-export default function Checkout(){ const {cart,setCart,total,setQty,remove}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:""}); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+export default function Checkout(){ const {cart,setCart,total,setQty,remove}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+ useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
   if(code){ setF(prev=>({...prev,coupon:code}));
    fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})
@@ -34,8 +35,25 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
    setFieldErr(fe);
    if(Object.keys(fe).length){setErr("Please fix the highlighted fields.");return;}
    if(!pay){setErr("Please choose a payment method first.");return;}
-   setBusy(true); setErr(""); const endpoint=pay==="paypal"?"/api/checkout/paypal":pay==="twocheckout"?"/api/checkout/twocheckout":pay==="card"?"/api/checkout/stripe":"/api/orders"; const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...f,payment:pay,items:cart})}); const d=await r.json().catch(()=>({})); if(r.ok&&pay!=="bank"&&d.url){setCart([]); window.location.href=d.url;}else if(r.ok){setDone(d.order);setCart([]);}else{setErr(d.error||"Order failed. Please try again.");setBusy(false);}}}>
+   setBusy(true); setErr(""); const endpoint=pay==="paypal"?"/api/checkout/paypal":pay==="twocheckout"?"/api/checkout/twocheckout":pay==="card"?"/api/checkout/stripe":"/api/orders"; const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...f,payment:pay,items:cart})}); const d=await r.json().catch(()=>({})); if(r.ok&&pay!=="bank"&&d.url){setCart([]); window.location.href=d.url;}else if(r.ok){setDone(d.order);
+     try{ const prev=JSON.parse(localStorage.getItem("ms-my-orders")||"[]");
+       localStorage.setItem("ms-my-orders",JSON.stringify(
+         [{id:d.order.id,totalCents:d.order.totalCents,at:new Date().toISOString(),
+           items:cart.map((i:any)=>({id:i.id,name:i.name,priceCents:i.priceCents,imageUrl:i.imageUrl,qty:i.qty,skuId:i.skuId,variantLabel:i.variantLabel}))},
+          ...prev.filter((x:any)=>x.id!==d.order.id)].slice(0,10)));
+       if(saveAddr){ const addr={name:f.name,phone:f.phone,address:f.address,city:f.city,country:f.country};
+         const list=[addr,...savedAddr.filter((a:any)=>a.address!==addr.address||a.phone!==addr.phone)].slice(0,5);
+         localStorage.setItem("ms-addresses",JSON.stringify(list)); }
+     }catch{}
+     setCart([]);}else{setErr(d.error||"Order failed. Please try again.");setBusy(false);}}}>
    <h2 className="font-bold text-sm sm:col-span-2">Delivery details</h2>
+   {savedAddr.length>0&&<div className="sm:col-span-2 flex gap-2 overflow-x-auto no-scrollbar">
+    {savedAddr.map((a:any,i:number)=><button type="button" key={i}
+     onClick={()=>setF(prev=>({...prev,...a}))}
+     className="shrink-0 text-left border border-violet-100 rounded-2xl px-3 py-2 text-xs max-w-[220px]">
+     <b className="block">{a.name}</b><span className="text-zinc-500 line-clamp-1">{a.address}, {a.city}</span>
+    </button>)}
+   </div>}
    <input required placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-11 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
    <input required placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-11 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
    <input required placeholder="Address" value={f.address} onChange={e=>setF({...f,address:e.target.value})} aria-invalid={!!fieldErr.address} className={`h-11 rounded-xl border px-3 sm:col-span-2 ${fieldErr.address?"border-red-400 bg-red-50":""}`}/>
@@ -45,6 +63,11 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove}=use
    </select>
    <div className="flex gap-2"><input placeholder="Coupon code" value={f.coupon} onChange={e=>setF({...f,coupon:e.target.value})} className="h-11 flex-1 rounded-xl border px-3 uppercase"/>
    <Button type="button" variant="outline" onClick={async()=>{const r=await fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:f.coupon})}); const d=await r.json(); if(r.ok){setDisc(d.percent);setErr("");}else{setDisc(0);setErr("Invalid coupon");}}}>Apply</Button></div>
+   <textarea placeholder="Order note (optional) — e.g. gift, call before delivery" value={f.note} maxLength={300}
+    onChange={e=>setF({...f,note:e.target.value})} className="rounded-xl border px-3 py-2 sm:col-span-2"/>
+   <label className="sm:col-span-2 flex items-center gap-2 text-sm font-medium">
+    <input type="checkbox" checked={saveAddr} onChange={e=>setSaveAddr(e.target.checked)} className="accent-violet-600"/>
+    Save this address on this device for next time</label>
    <fieldset className="sm:col-span-2 grid gap-2 mt-2"><legend className="font-bold text-sm mb-1">Payment method</legend>
     {!methods&&<p className="text-sm text-zinc-500 border rounded-2xl p-4">Loading payment methods…</p>}
     {methods?.paypal&&<label className={`flex items-center gap-3 border rounded-2xl p-4 cursor-pointer ${pay==="paypal"?"border-violet-500 bg-violet-50":""}`}><input type="radio" name="pay" checked={pay==="paypal"} onChange={()=>setPay("paypal")} className="accent-violet-600"/><Wallet className="text-violet-600"/><span><b>PayPal</b><span className="block text-xs text-zinc-500">Pay with PayPal balance, bank or card — confirmed right away, all countries</span></span></label>}

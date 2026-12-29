@@ -1,4 +1,4 @@
-import "./globals.css"; import Link from "next/link"; import { StoreProvider } from "@/components/store"; import { Header } from "@/components/header"; import { BottomNav } from "@/components/bottom-nav";
+import "./globals.css"; import Link from "next/link"; import { StoreProvider } from "@/components/store"; import { Header } from "@/components/header"; import { BottomNav } from "@/components/bottom-nav"; import { Chrome } from "@/components/chrome";
 const SITE=process.env.NEXT_PUBLIC_SITE_URL||"https://museshop.omnitrade-agi.workers.dev";
 export const metadata={metadataBase:new URL(SITE),
  title:{default:"Museshop — Quality products, honest prices",template:"%s — Museshop"},
@@ -15,5 +15,5 @@ export default function RootLayout({children}:{children:React.ReactNode}){
  <div><p className="text-lg font-extrabold grad-text">Museshop</p><p>Quality products, honest prices, delivered to your door.</p></div>
  <div><p className="font-bold text-zinc-900">Shop</p><Link className="block" href="/">Home</Link><Link className="block" href="/track">Track order</Link><Link className="block" href="/wishlist">Wishlist</Link></div>
  <div><p className="font-bold text-zinc-900">Support</p><Link className="block" href="/contact">Contact us</Link><Link className="block" href="/refund-policy">Refund Policy</Link><Link className="block" href="/shipping-policy">Shipping Policy</Link></div>
- <div><p className="font-bold text-zinc-900">Legal</p><Link className="block" href="/terms">Terms of Service</Link><Link className="block" href="/privacy-policy">Privacy Policy</Link><p className="mt-2">Secure prepaid payment</p></div></div></footer><BottomNav/></StoreProvider></body></html>;
+ <div><p className="font-bold text-zinc-900">Legal</p><Link className="block" href="/terms">Terms of Service</Link><Link className="block" href="/privacy-policy">Privacy Policy</Link><p className="mt-2">Secure prepaid payment</p></div></div></footer><BottomNav/><Chrome/></StoreProvider></body></html>;
 }

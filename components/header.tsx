@@ -1,9 +1,9 @@
-"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { money } from "@/lib/utils"; import { Button } from "@/components/ui/button";
-export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[]}=s;
+"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { money } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
+export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved}=s;
  return <><header className="sticky top-0 z-40 glass border-b border-violet-100"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
  <Link href="/" className="text-xl font-black tracking-tight"><span className="grad-text">Muse</span>shop</Link>
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
- <nav className="ml-auto flex items-center gap-1 text-sm">
+ <nav className="ml-auto flex items-center gap-1 text-sm"><ThemeToggle/>
  <Link href="/track" className="p-2 rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
  <Link href="/wishlist" className="relative p-2 rounded-full hover:bg-violet-50" aria-label="Wishlist"><Heart size={20}/>{wish.length>0&&<span className="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{wish.length}</span>}</Link>
  <button onClick={()=>setCartOpen?.(true)} className="relative p-2 rounded-full hover:bg-violet-50" aria-label="Open cart"><ShoppingBag size={20}/>{count>0&&<span className="absolute -top-0.5 -right-0.5 grad text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{count}</span>}</button>
@@ -27,9 +27,21 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
        <span className="w-6 text-center font-bold">{i.qty}</span>
        <button className="w-7 h-7" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
       <b className="text-sm">{money(i.priceCents*i.qty)}</b></div></div>
-     <button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={17} className="text-zinc-400"/></button></div>)}
+     <div className="grid gap-1 justify-items-center">
+     <button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={17} className="text-zinc-400"/></button>
+     <button onClick={()=>saveForLater?.(i)} className="text-[10px] font-bold text-violet-700 underline whitespace-nowrap">Save later</button>
+    </div></div>)}
+   {saved.length>0&&<div className="mt-4"><h3 className="font-black text-sm">Saved for later</h3>
+    {saved.map((i:any)=><div key={`saved|${i.id}|${i.skuId||""}`} className="flex gap-3 border-b py-3 items-center">
+     <img src={i.imageUrl} alt="" loading="lazy" className="w-12 h-12 rounded-xl object-cover bg-zinc-50"/>
+     <div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-1">{i.name}</p>
+      <b className="text-sm">{money(i.priceCents)}</b></div>
+     <button onClick={()=>moveToCart?.(i)} className="text-xs font-black text-violet-700 underline">Move to cart</button>
+     <button aria-label="Remove saved" onClick={()=>removeSaved?.(i)}><Trash2 size={15} className="text-zinc-400"/></button>
+    </div>)}</div>}
    </div>
    {cart.length>0&&<div className="p-5 border-t space-y-2">
+    <p className="text-xs font-bold text-emerald-600 bg-emerald-50 rounded-full px-3 py-1.5 text-center">Free delivery on this order</p>
     <p className="flex justify-between text-sm"><span>Subtotal</span><b>{money(total)}</b></p>
     <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b className="text-emerald-600">Free</b></p>
     <Link href="/checkout" onClick={()=>setCartOpen(false)}><Button size="lg" className="w-full">Checkout · {money(total)}</Button></Link>

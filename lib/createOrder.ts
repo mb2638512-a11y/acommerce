@@ -45,7 +45,7 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
     id: "MS" + crypto.randomBytes(6).toString("hex").toUpperCase(),
     items, totalCents: total, payment, status: "pending",
     name, phone, address, city, country,
-    coupon: coupon?.code, createdAt: new Date().toISOString(),
+    coupon: coupon?.code, note: cleanText(b?.note,300)||undefined, createdAt: new Date().toISOString(),
     adminNote: "NEW ORDER — needs review",
   };
   await saveOrder(order);

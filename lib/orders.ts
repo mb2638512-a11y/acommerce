@@ -20,7 +20,7 @@ export async function getD1(): Promise<D1 | null> {
         coupon TEXT, supplier_order_id TEXT, tracking_number TEXT,
         tracking_status TEXT, freight_cents INTEGER, created_at TEXT NOT NULL)`).run();
       // Migration-safe: purani table mein naye columns add (already hon to ignore).
-      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT"]) {
+      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT"]) {
         try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
       }
       return db as D1;
@@ -33,7 +33,7 @@ const rowToOrder = (r: any): Order => ({
   id: r.id, items: JSON.parse(r.items || "[]"), totalCents: r.total_cents,
   payment: r.payment, status: r.status, name: r.name, phone: r.phone,
   address: r.address, city: r.city || "", country: r.country || "PK",
-  coupon: r.coupon || undefined, supplierOrderId: r.supplier_order_id || undefined,
+  coupon: r.coupon || undefined, note: r.note || undefined, supplierOrderId: r.supplier_order_id || undefined,
   trackingNumber: r.tracking_number || undefined,
   trackingStatus: r.tracking_status || undefined,
   freightCents: r.freight_cents ?? undefined,
@@ -46,11 +46,11 @@ export async function saveOrder(order: Order): Promise<"d1" | "file"> {
   const db = await getD1();
   if (db) {
     try {
-      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,note,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(order.id, JSON.stringify(order.items), order.totalCents, order.payment,
           order.status, order.name, order.phone, order.address, order.city,
-          order.country || "PK", order.coupon || null, order.supplierOrderId || null,
+          order.country || "PK", order.coupon || null, order.note || null, order.supplierOrderId || null,
           order.trackingNumber || null, order.trackingStatus || null,
           order.freightCents ?? null, order.paidAt || null, order.adminNote || null,
           order.createdAt).run();
@@ -88,7 +88,7 @@ const COLUMNS: Record<string, string> = {
   status: "status", supplierOrderId: "supplier_order_id",
   trackingNumber: "tracking_number", trackingStatus: "tracking_status",
   freightCents: "freight_cents", paidAt: "paid_at", adminNote: "admin_note",
-  supplierPaidAt: "supplier_paid_at",
+  supplierPaidAt: "supplier_paid_at", note: "note",
 };
 export async function updateOrder(id: string, patch: Partial<Order>): Promise<boolean> {
   const entries = Object.entries(patch).filter(([k]) => COLUMNS[k]);

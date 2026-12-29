@@ -2,7 +2,7 @@
 import { motion } from "motion/react";
 import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, Flame, TrendingUp, Clock, PackageSearch,
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
- Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag } from "lucide-react";
+ Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
 
 const disc=(p:any)=>p.compareAtCents>p.priceCents?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
@@ -18,13 +18,17 @@ const catIcon=(n:string)=>{ const s=n.toLowerCase();
  return ShoppingBag; };
 
 function Card({p,i}:{p:any;i:number}){
- const {add,wish,toggleWish}=useStore(); const d=disc(p);
+ const {add,wish,wishItems=[],toggleWish,compare=[],toggleCompare}=useStore(); const d=disc(p);
+ const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
+ const dropped=savedPrice&&p.priceCents<savedPrice;
+ const inCompare=compare.some((c:any)=>c.id===p.id);
  return <motion.article initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:Math.min(i*0.02,0.4)}}
   className="bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden break-inside-avoid mb-3 sm:mb-5">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
    <img src={p.imageUrl} alt={p.name} loading="lazy" className="w-full h-auto object-cover"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
-   <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span></Link>
+   <span className="absolute bottom-2 left-2 bg-emerald-600/95 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Free Delivery</span>
+   {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
   <div className="p-3">
    <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2">{p.name}</Link>
    <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold"><Star size={12} fill="currentColor"/>{p.rating}
@@ -33,9 +37,13 @@ function Card({p,i}:{p:any;i:number}){
     {d>0&&<s className="text-[11px] text-zinc-400">{money(p.compareAtCents)}</s>}</div>
    <div className="mt-2 flex gap-1.5">
     <Button size="sm" className="flex-1 h-8 text-xs" onClick={()=>add(p,1,true)}><ShoppingCart size={13}/>Add</Button>
-    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="h-8 w-8 grid place-items-center rounded-full border border-violet-100">
+    <button aria-label="Wishlist" onClick={()=>toggleWish(p.id,p)} className="h-8 w-8 grid place-items-center rounded-full border border-violet-100">
      <Heart size={15} className={wish.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish.includes(p.id)?"currentColor":"none"}/></button>
-   </div></div></motion.article>;
+   </div>
+   <label className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 cursor-pointer">
+    <input type="checkbox" checked={inCompare} onChange={()=>toggleCompare(p)} className="accent-violet-600"/>
+    <Scale size={12}/>Compare</label>
+   </div></motion.article>;
 }
 
 export default function Home(){
@@ -52,14 +60,22 @@ export default function Home(){
  const [home,setHome]=useState<any>(null); const [banner,setBanner]=useState(0);
  const [collected,setCollected]=useState(""); const [viewed,setViewed]=useState<any[]>([]);
  const [countdown,setCountdown]=useState("");
+ const [imgResults,setImgResults]=useState<any[]|null>(null);
+ const [imgBusy,setImgBusy]=useState(false); const [imgErr,setImgErr]=useState("");
+ const [loadErr,setLoadErr]=useState(false);
+ const [minDiscount,setMinDiscount]=useState(0); const [brand,setBrand]=useState("");
+ const [voiceOn,setVoiceOn]=useState(false);
+ const fileRef=useRef<HTMLInputElement>(null);
  const searching=!!(q.trim()||cat||catId);
- const feedParams=feed==="mega"?"&minDiscount=1":"";
- const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":"featured";
+ const feedParams=feed==="mega"?"&minDiscount=1":feed==="under5"?"&maxPrice=5":feed==="under10"?"&maxPrice=10":"";
+ const effSort=searching?sort:feed==="mega"?"discount":feed==="fast"?"trending":feed==="top"?"rating":feed==="new"?"new":"featured";
+ const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
+ const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
  useEffect(()=>{ const t=setTimeout(()=>{ setLoading(true);
-   fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${!searching&&feed==="fast"?Math.max(minRating,4.5):minRating}&limit=48&offset=0${searching?"":feedParams}`)
-   .then(r=>r.json()).then(d=>{setProducts(d.products||[]);setNextOffset(d.nextOffset??48);setHasMore(!!d.hasMore);setCats(d.categories||[]);setLoading(false);})
-   .catch(()=>setLoading(false)); },250); return ()=>clearTimeout(t); },
-  [q,cat,catId,effSort,max,minP,minRating,refreshTick,feed]); // eslint-disable-line
+   fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${!searching&&feed==="fast"?Math.max(minRating,4.5):minRating}&minDiscount=${minDiscount}&limit=48&offset=0${searching?"":feedParams}`)
+   .then(r=>r.json()).then(d=>{setProducts(d.products||[]);setNextOffset(d.nextOffset??48);setHasMore(!!d.hasMore);setCats(d.categories||[]);setLoading(false);setLoadErr(false);})
+   .catch(()=>{setLoading(false);setLoadErr(true);}); },250); return ()=>clearTimeout(t); },
+  [q,cat,catId,effSort,max,minP,minRating,minDiscount,refreshTick,feed]); // eslint-disable-line
  useEffect(()=>{ fetch("/api/home").then(r=>r.json()).then(setHome).catch(()=>{});
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]"));
        setViewed(JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]"));
@@ -89,8 +105,53 @@ export default function Home(){
   document.getElementById("feed")?.scrollIntoView({behavior:"smooth"}); };
  const collect=(code:string)=>{ setCollected(code);
   try{localStorage.setItem("ms-coupon",code); navigator.clipboard?.writeText(code);}catch{} };
- const chips=useMemo(()=>[cat&&`Category: ${cat}`,max&&`Under $${max}`,minP&&`Over $${minP}`,
-  minRating&&`${minRating}★ & up`].filter(Boolean),[cat,max,minP,minRating]);
+ const chips=useMemo(()=>[
+  cat&&{label:`Category: ${cat}`,clear:()=>{setCat("");setCatId("");}},
+  max&&{label:`Under $${max}`,clear:()=>setMax(0)},
+  minP&&{label:`Over $${minP}`,clear:()=>setMinP(0)},
+  minRating&&{label:`${minRating}★ & up`,clear:()=>setMinRating(0)},
+  minDiscount&&{label:`${minDiscount}%+ off`,clear:()=>setMinDiscount(0)},
+  brand&&{label:`Brand: ${brand}`,clear:()=>setBrand("")},
+ ].filter(Boolean) as {label:string;clear:()=>void}[],[cat,max,minP,minRating,minDiscount,brand]);
+ const clearAllFilters=()=>{setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);setBrand("");};
+ // Image search: photo browser mein chhoti (supplier limit 100KB), server save nahi.
+ const onPhoto=async(file:File)=>{
+  setImgBusy(true); setImgErr(""); setImgResults(null);
+  try{
+   if(!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Only JPG, PNG or WebP photos work.");
+   const bmp=await createImageBitmap(file);
+   const scale=Math.min(1,800/Math.max(bmp.width,bmp.height));
+   const canvas=document.createElement("canvas");
+   canvas.width=Math.max(1,Math.round(bmp.width*scale));
+   canvas.height=Math.max(1,Math.round(bmp.height*scale));
+   canvas.getContext("2d")?.drawImage(bmp,0,0,canvas.width,canvas.height);
+   let blob:Blob|null=null;
+   for(const quality of [0.82,0.65,0.5,0.38]){
+    blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",quality));
+    if(blob&&blob.size<=95*1024) break;
+   }
+   if(!blob||blob.size>110*1024) throw new Error("Photo is too large. Try a smaller photo.");
+   const form=new FormData(); form.append("image",blob,"photo.jpg");
+   const r=await fetch("/api/image-search",{method:"POST",body:form});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok) throw new Error(d.error||"Image search failed. Please try again.");
+   setImgResults(d.products||[]);
+   document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});
+  }catch(e:any){ setImgErr(e?.message||"Image search failed."); }
+  setImgBusy(false);
+ };
+ const startVoice=()=>{
+  const SR=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
+  if(!SR) return;
+  const rec=new SR(); rec.lang="en-US"; rec.interimResults=false;
+  setVoiceOn(true);
+  rec.onresult=(e:any)=>{ const text=e.results?.[0]?.[0]?.transcript||"";
+    if(text){ setQ(text); saveRecent(text); } };
+  rec.onend=()=>setVoiceOn(false); rec.onerror=()=>setVoiceOn(false);
+  try{rec.start();}catch{setVoiceOn(false);}
+ };
+ const voiceSupported=typeof window!=="undefined"&&
+  !!((window as any).SpeechRecognition||(window as any).webkitSpeechRecognition);
  const shortcuts=[
   {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",go:()=>document.getElementById("flash")?.scrollIntoView({behavior:"smooth"})},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",go:()=>{setFeed("fast");document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});}},
@@ -110,8 +171,16 @@ export default function Home(){
        onFocus={()=>setShowSug(true)} onBlur={()=>setTimeout(()=>setShowSug(false),200)}
        onKeyDown={e=>{if(e.key==="Enter"){saveRecent(q);setShowSug(false);}}}
        placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent min-w-0"/>
+      <button type="button" aria-label="Search by photo" title="Search by photo"
+       onClick={()=>fileRef.current?.click()} className="p-1.5 text-violet-600 shrink-0">
+       <Camera size={19}/></button>
+      {voiceSupported&&<button type="button" aria-label="Voice search" title="Voice search"
+       onClick={startVoice} className={`p-1.5 shrink-0 ${voiceOn?"text-rose-600 animate-pulse":"text-violet-600"}`}>
+       <Mic size={19}/></button>}
       <button onClick={()=>{saveRecent(q);setShowSug(false);}}
        className="grad text-white text-sm font-black rounded-full h-9 px-4 shrink-0">Search</button></label>
+     <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+      onChange={e=>{const f=e.target.files?.[0]; if(f)onPhoto(f); e.target.value="";}}/>
      {showSug&&<div className="absolute left-0 right-0 top-12 z-30 bg-white rounded-2xl shadow-2xl border border-violet-50 overflow-hidden">
       {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
        <img src={p.imageUrl} alt="" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
@@ -135,7 +204,14 @@ export default function Home(){
    </div>
   </section>
 
-  {!searching&&<>
+  {(imgBusy||imgErr||imgResults)&&<section className="mt-3 bg-white rounded-2xl border border-violet-100 p-3 flex items-center gap-3">
+   <Camera size={18} className="text-violet-600 shrink-0"/>
+   <p className="flex-1 text-sm font-semibold">{imgBusy?"Searching by your photo…"
+     :imgErr?imgErr:imgResults?.length?"Matches for your photo":"No matches for this photo. Try a clearer product photo."}</p>
+   {imgResults&&<button onClick={()=>setImgResults(null)} className="text-xs font-black text-violet-700 underline shrink-0">Clear</button>}
+  </section>}
+
+  {!searching&&!imgResults&&<>
   {/* Sale banner carousel — asal deals se */}
   {banners.length>0&&<section className="mt-2 relative rounded-3xl overflow-hidden h-36 sm:h-48 bg-zinc-900">
    {banners.map((b:any,i:number)=><button key={i} onClick={()=>pickCat(b.category)}
@@ -209,12 +285,11 @@ export default function Home(){
   {/* Categories grid */}
   <section id="categories" className="mt-5 scroll-mt-32">
    <h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
-   <div className="mt-2 grid grid-cols-4 sm:grid-cols-8 gap-2">
-    {(home?.categories?.length?home.categories.map((c:any)=>c.name):cats).slice(0,16).map((name:string)=>{
+   <div className="mt-2 flex gap-3 overflow-x-auto no-scrollbar pb-1">
+    {(home?.categories?.length?home.categories.map((c:any)=>c.name):cats).slice(0,20).map((name:string)=>{
      const Icon=catIcon(name);
-     return <button key={name} onClick={()=>pickCat(name)}
-      className="bg-white rounded-2xl border border-violet-50 py-3 px-1 text-center hover:border-violet-200 transition">
-      <span className="mx-auto w-10 h-10 rounded-full bg-violet-50 text-violet-600 grid place-items-center"><Icon size={19}/></span>
+     return <button key={name} onClick={()=>pickCat(name)} className="shrink-0 w-[72px] text-center">
+      <span className="mx-auto w-14 h-14 rounded-full bg-white border border-violet-100 text-violet-600 grid place-items-center shadow-sm"><Icon size={23}/></span>
       <span className="block mt-1.5 text-[10px] sm:text-[11px] font-bold leading-tight line-clamp-2">{name}</span>
      </button>; })}
    </div></section>
@@ -230,29 +305,44 @@ export default function Home(){
    </div></section>}
   </>}
 
+  {searching&&<div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar">
+   <button onClick={()=>setOpen(true)}
+    className="shrink-0 rounded-full px-4 h-9 text-sm font-black bg-zinc-900 text-white inline-flex items-center gap-1.5">
+    <SlidersHorizontal size={14}/>Filter{chips.length?` (${chips.length})`:""}</button>
+   <button onClick={()=>setSort(sort==="new"?"featured":"new")}
+    className={`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${sort==="new"?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>New Arrival</button>
+   {(home?.coupons||[]).length>0&&<button
+    onClick={()=>{const c=home.coupons[0]; collect(c.code);}}
+    className="shrink-0 rounded-full px-4 h-9 text-sm font-black border bg-amber-50 border-amber-200 text-amber-800">
+    Buy More, Save More · {home.coupons[0].percent}% voucher</button>}
+   <button onClick={()=>setMinDiscount(minDiscount?0:30)}
+    className={`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${minDiscount?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>30%+ off</button>
+  </div>}
   {/* Feed tabs / search sort tabs */}
   <div id="feed" className="mt-6 scroll-mt-32 flex items-center gap-2 overflow-x-auto no-scrollbar">
    {searching
     ?[["featured","Best Match"],["trending","Top Sales"],["price-asc","Price: Low"],["price-desc","Price: High"],["rating","Top Rated"]].map(([f,label])=>
      <button key={f} onClick={()=>setSort(f)}
       className={`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${sort===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>{label}</button>)
-    :[["foryou","For You",Sparkles],["mega","Mega Deals",BadgePercent],["fast","Fast Delivery",Truck],["top","Top Rated",Star]].map(([f,label,Icon]:any)=>
+    :[["foryou","For You",Sparkles],["new","New Arrivals",Clock],["mega","Mega Deals",BadgePercent],["fast","Fast Delivery",Truck],["top","Top Rated",Star],["under5","Under $5",Gift],["under10","Under $10",Gift]].map(([f,label,Icon]:any)=>
      <button key={f} onClick={()=>setFeed(f)}
       className={`shrink-0 rounded-full px-4 h-10 text-sm font-black border inline-flex items-center gap-1.5 ${feed===f?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>
       <Icon size={15} className={feed===f?"text-amber-300":"text-rose-500"}/>{label}</button>)}
   </div>
   {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
-   {chips.map((c:any)=><span key={c} className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold">{c}</span>)}
-   <button className="text-xs underline" onClick={()=>{setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);}}>Clear all</button></div>}
+   {chips.map((c:any)=><button key={c.label} onClick={c.clear}
+     className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">
+     {c.label}<X size={12}/></button>)}
+   <button className="text-xs underline" onClick={clearAllFilters}>Clear all</button></div>}
 
   {/* Masonry feed */}
   <section className="mt-4 columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-5">
-   {products.map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+   {(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
   </section>
-  {hasMore&&products.length>0&&<div className="mt-6 text-center">
+  {!imgResults&&hasMore&&products.length>0&&<div className="mt-6 text-center">
    <Button size="lg" variant="outline" disabled={loadingMore} onClick={async()=>{
     setLoadingMore(true);
-    const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&limit=48&offset=${nextOffset}${searching?"":feedParams}`)).json();
+    const d=await (await fetch(`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=48&offset=${nextOffset}${searching?"":feedParams}`)).json();
     setProducts(prev=>{const ids=new Set(prev.map((x:any)=>x.id));
      return [...prev,...(d.products||[]).filter((x:any)=>!ids.has(x.id))];});
     setNextOffset(d.nextOffset??nextOffset+48); setHasMore(!!d.hasMore); setLoadingMore(false);}}>
@@ -263,11 +353,22 @@ export default function Home(){
     <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
     <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
   </div>}
-  {!loading&&products.length===0&&<div className="py-16 text-center">
+  {loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center">
+   <RefreshCw className="mx-auto text-zinc-300" size={44}/>
+   <p className="mt-3 font-black text-lg">Could not load products</p>
+   <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
+   <Button className="mt-4" onClick={()=>setRefreshTick(v=>v+1)}>Retry</Button></div>}
+  {!loading&&!loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center">
    <PackageSearch className="mx-auto text-zinc-300" size={48}/>
    <p className="mt-3 font-black text-lg">No products found</p>
    <p className="text-sm text-zinc-500 mt-1">Try a different search or clear your filters.</p>
-   <Button className="mt-4" variant="outline" onClick={()=>{setQ("");setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);setSort("featured");setFeed("foryou");}}>Clear search & filters</Button></div>}
+   <Button className="mt-4" variant="outline" onClick={()=>{setQ("");clearAllFilters();setSort("featured");setFeed("foryou");}}>Clear search & filters</Button>
+   <p className="mt-6 text-xs font-black text-zinc-500">Try trending searches</p>
+   <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+    {["hoodie","earbuds","watch","shoes","bag","phone"].map(t=>
+     <button key={t} onClick={()=>{setQ(t);saveRecent(t);clearAllFilters();}}
+      className="rounded-full border border-violet-100 bg-white px-3 py-1.5 text-xs font-semibold">{t}</button>)}
+   </div></div>}
 
   <section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
    <h2 className="text-xl font-black flex items-center gap-2"><Gift size={20}/>Get offers first</h2>
@@ -309,12 +410,23 @@ export default function Home(){
     <div className="mt-2 flex gap-2">{[0,4,4.5].map(r=>
      <button key={r} onClick={()=>setMinRating(r)}
       className={`rounded-full px-3 h-8 text-xs font-semibold border ${minRating===r?"grad text-white border-transparent":"border-violet-100"}`}>{r?`${r}★ & up`:"Any"}</button>)}</div>
+    <h3 className="mt-6 font-bold text-sm">Discount</h3>
+    <div className="mt-2 flex gap-2 flex-wrap">{[0,10,30,50].map(d=>
+     <button key={d} onClick={()=>setMinDiscount(d)}
+      className={`rounded-full px-3 h-8 text-xs font-semibold border ${minDiscount===d?"grad text-white border-transparent":"border-violet-100"}`}>{d?`${d}%+ off`:"Any"}</button>)}</div>
+    {brands.length>0&&<><h3 className="mt-6 font-bold text-sm">Brand</h3>
+    <div className="mt-2 flex gap-2 flex-wrap">
+     <button onClick={()=>setBrand("")}
+      className={`rounded-full px-3 h-8 text-xs font-semibold border ${!brand?"grad text-white border-transparent":"border-violet-100"}`}>All brands</button>
+     {brands.map((b:string)=><button key={b} onClick={()=>setBrand(b)}
+      className={`rounded-full px-3 h-8 text-xs font-semibold border ${brand===b?"grad text-white border-transparent":"border-violet-100"}`}>{b}</button>)}
+    </div></>}
     <h3 className="mt-6 font-bold text-sm">Delivery</h3>
     <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-bold text-emerald-600">
      <Truck size={16}/>Free delivery on every order</p>
     <h3 className="mt-6 font-bold text-sm">Sort</h3>
     <select value={sort} onChange={e=>setSort(e.target.value)} className="mt-2 w-full h-11 rounded-xl border px-3">
-     <option value="featured">Best Match</option><option value="trending">Top Sales</option>
+     <option value="featured">Best Match</option><option value="trending">Top Sales</option><option value="new">New Arrival</option>
      <option value="discount">Biggest Discount</option>
      <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
      <option value="rating">Top rated</option></select>

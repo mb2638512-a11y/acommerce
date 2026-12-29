@@ -5,16 +5,16 @@ import { rateLimit, clientIp } from "@/lib/ratelimit";
 
 // Products storage se nahi: sirf AliExpress live search/pagination se (111M+ scale) server-side live search/pagination se —
 // sirf manga gaya page API se aata hai. Public response mein cost/source nahi.
-const SORTS=new Set(["featured","trending","deals","discount","price-asc","price-desc","rating"]);
+const SORTS=new Set(["featured","trending","deals","discount","price-asc","price-desc","rating","new"]);
 export async function GET(req:Request){
   if(!rateLimit(`products:${clientIp(req)}`,240,60_000))
     return NextResponse.json({error:"Too many requests"},{status:429});
   const u=new URL(req.url);
   const id=(u.searchParams.get("id")||"").slice(0,120);
   if(id){
-    const {product,related}=await getLiveProduct(id);
+    const {product,related,moreToLove}=await getLiveProduct(id);
     if(!product) return NextResponse.json({error:"Product not found"},{status:404});
-    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),moreToLove:(moreToLove||[]).map(publicProduct),live:true,storageProducts:0},{headers:{"Cache-Control":"no-store"}});
   }
   const result=await searchLiveCatalog({
     q:(u.searchParams.get("q")||"").slice(0,200),

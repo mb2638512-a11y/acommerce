@@ -1,7 +1,7 @@
-"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart } from "lucide-react";
+"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
 import { COUNTRIES } from "@/lib/countries";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { money } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add,wish,toggleWish}=useStore();
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true); const [country,setCountry]=useState("PK"); const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
@@ -9,7 +9,8 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      imageUrl:p.imageUrl,rating:p.rating,soldCount:p.soldCount,category:p.category},
      ...prev.filter((x:any)=>x.id!==p.id)].slice(0,12);
    localStorage.setItem("ms-recent-viewed",JSON.stringify(next)); }catch{} },[p?.id]);
- useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews)); },[id]);
+ useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); setMore(d.moreToLove||[]); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews||[]));
+ fetch(`/api/questions?productId=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>setQuestions(d.questions||[])).catch(()=>{}); },[id]);
  if(!p) return notFound
   ?<div className="py-20 text-center"><p className="font-black text-lg">Product not found</p>
     <p className="text-sm text-zinc-500 mt-1">It may have sold out or moved.</p>
@@ -18,26 +19,57 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <div className="aspect-square bg-zinc-100 rounded-2xl"/><div className="space-y-3"><div className="h-4 w-1/4 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded"/><div className="h-4 w-1/2 bg-zinc-100 rounded"/><div className="h-10 w-1/3 bg-zinc-100 rounded"/><div className="h-11 w-full bg-zinc-100 rounded-full"/></div></div>;
  const priceCents=variant?.priceCents||p.priceCents;
  const cartItem={...p,priceCents,...(variant?{skuId:variant.skuId,variantLabel:variant.label}:{})};
- return <div className="mt-4"><div className="grid md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6">
+ const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
+ const priceDropped=savedPrice&&p.priceCents<savedPrice;
+ const share=async()=>{ const url=window.location.href;
+   try{ if(navigator.share){ await navigator.share({title:p.name,url}); }
+     else{ await navigator.clipboard.writeText(url); setShared(true);
+       setTimeout(()=>setShared(false),2000); toast?.("Link copied"); } }catch{} };
+ const openSheet=(mode:"cart"|"buy")=>{
+   if((p.variants||[]).length>1&&window.innerWidth<768) setSheet(mode);
+   else if(mode==="cart") add(cartItem,qty,true);
+   else { add(cartItem,qty); window.location.href="/checkout"; } };
+ const confirmSheet=()=>{ const mode=sheet; setSheet(null);
+   if(mode==="cart") add(cartItem,qty,true);
+   else if(mode==="buy"){ add(cartItem,qty); window.location.href="/checkout"; } };
+ const scrollTo=(anchor:string)=>document.getElementById(anchor)?.scrollIntoView({behavior:"smooth"});
+ return <div className="mt-4">
+ <nav className="sticky top-28 z-30 bg-white/95 backdrop-blur rounded-full border border-violet-100 p-1 flex gap-1 overflow-x-auto no-scrollbar">
+  {[["overview","Overview"],["ratings","Ratings"],["details","Product Details"],["recommend","Recommend"]].map(([a,label])=>
+   <button key={a} onClick={()=>scrollTo(a)}
+    className="flex-1 shrink-0 rounded-full px-3 h-9 text-sm font-black hover:bg-violet-50">{label}</button>)}
+ </nav>
+ <div id="overview" className="scroll-mt-44 mt-3 grid md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6">
   <div><button onClick={()=>setZoom(true)} className="relative block w-full" aria-label="Zoom image">
   <img src={img||p.imageUrl} alt={p.name} className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
   <span className="absolute bottom-3 right-3 bg-black/55 text-white rounded-full p-2"><ZoomIn size={16}/></span></button>
   {zoom&&<div className="fixed inset-0 z-50 bg-black/85 grid place-items-center p-4" onClick={()=>setZoom(false)}>
    <img src={img||p.imageUrl} alt={p.name} className="max-h-[88vh] max-w-full rounded-2xl object-contain"/>
    <button className="absolute top-4 right-4 text-white bg-white/15 rounded-full p-2" aria-label="Close zoom"><X/></button></div>}
+  {p.videoUrl&&<video src={p.videoUrl} controls playsInline preload="metadata"
+   className="mt-2 w-full aspect-video rounded-2xl bg-black object-contain"/>}
   {(p.images||[]).length>1&&<div className="mt-2 flex gap-2 overflow-x-auto">{p.images.slice(0,8).map((src:string,i:number)=><button key={i} onClick={()=>setImg(src)} className={`shrink-0 rounded-xl border-2 ${(img||p.imageUrl)===src?"border-violet-500":"border-transparent"}`}><img src={src} alt="" className="w-16 h-16 object-cover rounded-xl"/></button>)}</div>}</div>
   <div><p className="text-xs uppercase font-bold text-violet-600">{p.category} · SKU {p.sku}</p><h1 className="mt-1 text-2xl sm:text-3xl font-black">{p.name}</h1>
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
   <p className="mt-3 text-zinc-600 leading-relaxed">{p.description}</p>
   <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{money(priceCents)}</span>{p.compareAtCents>p.priceCents&&<><s className="text-zinc-400">{money(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-p.priceCents/p.compareAtCents)*100)}%</span></>}
-  <button aria-label="Wishlist" onClick={()=>toggleWish(p.id)} className="ml-auto h-10 w-10 grid place-items-center rounded-full border border-violet-100"><Heart size={18} className={wish?.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish?.includes(p.id)?"currentColor":"none"}/></button></div>
+  <span className="ml-auto flex gap-2">
+   <button aria-label="Share product" onClick={share} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100">
+    {shared?<Check size={18} className="text-emerald-600"/>:<Share2 size={18} className="text-zinc-500"/>}</button>
+   <button aria-label="Wishlist and price alert" title="Save & price alert" onClick={()=>toggleWish(p.id,p)} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100"><Heart size={18} className={wish?.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish?.includes(p.id)?"currentColor":"none"}/></button>
+  </span></div>
+  {priceDropped&&<p className="mt-2 inline-flex items-center gap-1.5 text-sm font-black text-emerald-700 bg-emerald-50 rounded-full px-3 py-1">
+   <BellRing size={15}/>Price dropped since you saved it</p>}
+  {wish?.includes(p.id)&&!priceDropped&&<p className="mt-2 text-xs font-semibold text-zinc-500">
+   Price alert on — we will badge this product if the price drops.</p>}
   {(p.variants||[]).length>1&&<div className="mt-5"><p className="font-bold text-sm mb-2">Choose an option{variant?`: ${variant.label}`:""}</p>
    <div className="flex flex-wrap gap-2">{p.variants.map((v:any,i:number)=>
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
      className={`rounded-full px-3 h-9 text-xs font-semibold border disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
+     {v.imageUrl&&<img src={v.imageUrl} alt="" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
      {v.label} · {money(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
   <div className="mt-5 flex items-center gap-3"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
-  <Button size="lg" onClick={()=>add(cartItem,qty,true)}>Add to cart</Button><Link href="/checkout" onClick={()=>add(cartItem,qty)}><Button size="lg" variant="outline">Buy now</Button></Link></div>
+  <Button size="lg" onClick={()=>openSheet("cart")}>Add to cart</Button><Button size="lg" variant="outline" onClick={()=>openSheet("buy")}>Buy now</Button></div>
   <div className="mt-5 border rounded-2xl p-4 text-sm space-y-2">
   <p className="font-bold">Delivery</p>
   <label className="flex items-center gap-2 text-zinc-600">Deliver to
@@ -46,6 +78,8 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    </select></label>
   <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Delivery time confirmed after order"} · <b className="text-emerald-600">Free delivery</b></p>
   <p className="text-zinc-500">Secure prepaid payment. Track your order anytime with your Order ID.</p>
+  <p className="text-zinc-500">Returns: if your parcel does not arrive, or arrives wrong or damaged,
+   you get a reship or a full refund. <Link href="/refund-policy" className="underline font-semibold">Read the refund policy</Link></p>
   <div className="grid grid-cols-2 gap-2 pt-1 text-xs font-semibold">
    <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} className="text-violet-600"/>Secure payment</span>
    <span className="inline-flex items-center gap-1.5"><Truck size={15} className="text-violet-600"/>Free delivery</span>
@@ -56,15 +90,144 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
  <div className="fixed bottom-16 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-4 py-3 flex items-center gap-3">
   <div className="min-w-0"><p className="font-black">{money(priceCents)}</p>
   <p className="text-[11px] text-emerald-600 font-bold">Free delivery</p></div>
-  <Button className="flex-1" onClick={()=>add(cartItem,qty,true)}>Add to cart</Button>
-  <Link href="/checkout" onClick={()=>add(cartItem,qty)}><Button variant="outline">Buy now</Button></Link>
+  <Button className="flex-1" onClick={()=>openSheet("cart")}>Add to cart</Button>
+  <Button variant="outline" onClick={()=>openSheet("buy")}>Buy now</Button>
  </div>
-  <section className="mt-6 bg-white rounded-3xl border p-5"><h2 className="font-black text-lg">Reviews</h2>
-  {reviews.length===0?<p className="text-sm text-zinc-500 mt-2">No reviews yet. Be the first.</p>:reviews.map((r,i)=><div key={i} className="border-t py-3"><p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span></p><p className="text-sm text-zinc-600">{r.text}</p></div>)}
-  <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={async e=>{e.preventDefault(); await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:id,...form})}); setReviews([{...form,createdAt:""},...reviews]); setForm({name:"",stars:5,text:""});}}>
-  <input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Your name" className="h-11 rounded-xl border px-3"/>
-  <select value={form.stars} onChange={e=>setForm({...form,stars:+e.target.value})} className="h-11 rounded-xl border px-3">{[5,4,3,2,1].map(s=><option key={s} value={s}>{s} stars</option>)}</select>
-  <textarea required value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="rounded-xl border px-3 py-2 sm:col-span-2"/><Button className="sm:col-span-2">Post review</Button></form></section>
-  {related.length>0&&<section className="mt-6"><h2 className="font-black text-lg">Related products</h2><div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">{related.map(r=><Link key={r.id} href={`/product/${r.id}`} className="bg-white rounded-2xl border overflow-hidden"><img src={r.imageUrl} alt={r.name} loading="lazy" className="aspect-square w-full object-cover"/><div className="p-3"><p className="text-sm font-semibold line-clamp-2">{r.name}</p><p className="font-black mt-1">{money(r.priceCents)}</p></div></Link>)}</div></section>}
+  {/* Ratings summary — asal rating/sold, fake review text kabhi nahi */}
+  <section id="ratings" className="scroll-mt-44 mt-6 bg-white rounded-3xl border p-5">
+   <h2 className="font-black text-lg">Ratings & reviews</h2>
+   <div className="mt-3 flex items-center gap-5 flex-wrap">
+    <div className="text-center"><p className="text-4xl font-black">{p.rating}</p>
+     <p className="text-amber-500 text-lg leading-none">{"★".repeat(Math.round(p.rating))}<span className="text-zinc-300">{"★".repeat(5-Math.round(p.rating))}</span></p>
+     <p className="text-xs text-zinc-500 mt-1">Product rating</p></div>
+    <div className="text-sm space-y-1">
+     {p.soldCount?<p><b>{Number(p.soldCount).toLocaleString()}</b> sold</p>:null}
+     <p><b>{reviews.length}</b> review{reviews.length===1?"":"s"} on Museshop</p>
+     <p className="text-zinc-500">Free delivery · Secure prepaid payment</p>
+    </div>
+   </div>
+   {reviews.length===0
+    ?<p className="text-sm text-zinc-500 mt-4 border-t pt-3">No written reviews on Museshop yet. The rating above is the product's real rating.</p>
+    :reviews.map((r,i)=><div key={i} className="border-t py-3 mt-2"><p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span></p><p className="text-sm text-zinc-600">{r.text}</p></div>)}
+   <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={async e=>{e.preventDefault(); await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:id,...form})}); setReviews([{...form,createdAt:""},...reviews]); setForm({name:"",stars:5,text:""});}}>
+   <input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Your name" className="h-11 rounded-xl border px-3"/>
+   <select value={form.stars} onChange={e=>setForm({...form,stars:+e.target.value})} className="h-11 rounded-xl border px-3">{[5,4,3,2,1].map(s=><option key={s} value={s}>{s} stars</option>)}</select>
+   <textarea required value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="rounded-xl border px-3 py-2 sm:col-span-2"/><Button className="sm:col-span-2">Post review</Button></form>
+  </section>
+
+  {/* Product details / specifications asal properties se */}
+  <section id="details" className="scroll-mt-44 mt-6 bg-white rounded-3xl border p-5">
+   <h2 className="font-black text-lg">Product details</h2>
+   <p className="mt-2 text-sm text-zinc-600 leading-relaxed whitespace-pre-line">{p.description}</p>
+   {(p.specs||[]).length>0
+    ?<table className="mt-4 w-full text-sm"><tbody>
+      {p.specs.map((sp:any)=><tr key={sp.name} className="border-t">
+       <td className="py-2 pr-3 font-bold text-zinc-500 w-2/5">{sp.name}</td>
+       <td className="py-2 font-medium">{sp.value}</td></tr>)}
+     </tbody></table>
+    :<p className="mt-3 text-sm text-zinc-500">Specifications are confirmed in the product description above.</p>}
+   <div className="mt-4 grid sm:grid-cols-3 gap-2 text-sm">
+    <p className="border rounded-2xl p-3"><b className="block">Delivery</b>
+     <span className="text-zinc-500">{shipLoading?"Checking delivery time…":ship?`Estimated ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Confirmed after order"} · Free</span></p>
+    <p className="border rounded-2xl p-3"><b className="block">Returns & refund</b>
+     <span className="text-zinc-500">Non-delivery, wrong or damaged item: reship or full refund.</span></p>
+    <p className="border rounded-2xl p-3"><b className="block">Payment</b>
+     <span className="text-zinc-500">Secure prepaid payment. No cash on delivery.</span></p>
+   </div>
+  </section>
+
+  {/* Questions about this product */}
+  <section className="mt-6 bg-white rounded-3xl border p-5">
+   <h2 className="font-black text-lg flex items-center gap-2">
+    <MessageCircleQuestion size={20} className="text-violet-600"/>Questions about this product</h2>
+   {questions.length===0
+    ?<p className="text-sm text-zinc-500 mt-2">No answered questions yet. Ask below and we will reply here.</p>
+    :questions.map((q:any)=><div key={q.id} className="border-t py-3 mt-2">
+      <p className="text-sm"><b>Q:</b> {q.question} <span className="text-zinc-400">— {q.name}</span></p>
+      <p className="text-sm text-zinc-600 mt-1"><b className="text-violet-700">Museshop:</b> {q.answer}</p>
+     </div>)}
+   <form className="mt-4 grid gap-2" onSubmit={async e=>{e.preventDefault(); setQMsg("");
+     const r=await fetch("/api/questions",{method:"POST",headers:{"Content-Type":"application/json"},
+       body:JSON.stringify({productId:id,...qForm})});
+     const d=await r.json().catch(()=>({}));
+     if(r.ok){ setQMsg(d.message||"Question sent."); setQForm({name:"",question:""}); }
+     else setQMsg(d.error||"Could not send your question.");}}>
+    <input value={qForm.name} onChange={e=>setQForm({...qForm,name:e.target.value})}
+     placeholder="Your name (optional)" className="h-11 rounded-xl border px-3"/>
+    <textarea required value={qForm.question} maxLength={500}
+     onChange={e=>setQForm({...qForm,question:e.target.value})}
+     placeholder="Ask about size, quality, delivery…" className="rounded-xl border px-3 py-2"/>
+    <Button>Ask question</Button>
+    {qMsg&&<p className="text-sm font-semibold text-violet-700">{qMsg}</p>}
+   </form>
+  </section>
+
+  {/* Store card + More from Store */}
+  <section className="mt-6 bg-white rounded-3xl border p-5">
+   <div className="flex items-center gap-3 flex-wrap">
+    <span className="w-12 h-12 rounded-2xl grad text-white grid place-items-center"><Store size={22}/></span>
+    <div className="flex-1 min-w-0">
+     <p className="font-black">Museshop</p>
+     <p className="text-xs text-zinc-500">Quality products, honest prices · Free worldwide delivery · Order tracking on every parcel</p>
+    </div>
+    <Link href="/"><Button variant="outline">Visit store</Button></Link>
+   </div>
+   {more.length>0&&<><h3 className="mt-5 font-black">More from Store</h3>
+   <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+    {more.map((r:any)=><Link key={r.id} href={`/product/${r.id}`} className="shrink-0 w-32">
+     <img src={r.imageUrl} alt={r.name} loading="lazy" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
+     <span className="block mt-1 text-[11px] font-medium line-clamp-2">{r.name}</span>
+     <span className="block text-xs font-black text-rose-600">{money(r.priceCents)}</span></Link>)}
+   </div></>}
+  </section>
+
+  {/* Recommend */}
+  <section id="recommend" className="scroll-mt-44 mt-6">
+   <h2 className="font-black text-lg">Recommend for you</h2>
+   {related.length>0
+    ?<div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">{related.map((r:any)=>
+      <Link key={r.id} href={`/product/${r.id}`} className="bg-white rounded-2xl border overflow-hidden">
+       <img src={r.imageUrl} alt={r.name} loading="lazy" className="aspect-square w-full object-cover"/>
+       <div className="p-3"><p className="text-sm font-semibold line-clamp-2">{r.name}</p>
+       <p className="text-xs text-amber-500 font-bold mt-0.5">★ {r.rating}{r.soldCount?` · ${Number(r.soldCount).toLocaleString()} sold`:""}</p>
+       <p className="font-black mt-1">{money(r.priceCents)}</p></div></Link>)}</div>
+    :<p className="text-sm text-zinc-500 mt-2">More products are on the <Link href="/" className="underline font-semibold">home page</Link>.</p>}
+  </section>
+
+  {/* Variant bottom sheet (mobile) */}
+  {sheet&&<div className="fixed inset-0 z-[65] bg-black/50" onClick={()=>setSheet(null)}>
+   <div onClick={e=>e.stopPropagation()}
+    className="absolute bottom-0 inset-x-0 bg-white rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto">
+    <div className="flex gap-3">
+     <img src={(variant?.imageUrl)||p.imageUrl} alt="" className="w-20 h-20 rounded-2xl object-cover bg-zinc-50"/>
+     <div className="flex-1 min-w-0">
+      <p className="text-xl font-black text-rose-600">{money(priceCents)}</p>
+      <p className="text-sm text-zinc-500 line-clamp-2">{p.name}</p>
+      <p className="text-xs font-bold text-emerald-600 mt-0.5">Free delivery</p>
+     </div>
+     <button aria-label="Close" onClick={()=>setSheet(null)}><X/></button>
+    </div>
+    {(p.variants||[]).length>1&&<div className="mt-4">
+     <p className="font-bold text-sm">Choose an option{variant?`: ${variant.label}`:""}</p>
+     <div className="mt-2 grid grid-cols-3 gap-2">
+      {p.variants.map((v:any,i:number)=>
+       <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
+        className={`rounded-2xl border p-2 text-left disabled:opacity-40 ${(variant?.skuId||p.skuId)===v.skuId?"border-violet-500 bg-violet-50":"border-violet-100"}`}>
+        {v.imageUrl&&<img src={v.imageUrl} alt="" className="w-full aspect-square object-cover rounded-xl"/>}
+        <span className="block mt-1 text-[11px] font-semibold line-clamp-2">{v.label}</span>
+        <span className="block text-xs font-black">{money(v.priceCents)}{v.stock===0?" · Sold out":""}</span>
+       </button>)}
+     </div></div>}
+    <div className="mt-4 flex items-center justify-between">
+     <p className="font-bold text-sm">Quantity</p>
+     <div className="flex items-center border rounded-full">
+      <button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
+      <span className="w-8 text-center font-bold">{qty}</span>
+      <button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button>
+     </div>
+    </div>
+    <Button size="lg" className="mt-5 w-full" onClick={confirmSheet}>
+     {sheet==="buy"?"Buy now":"Add to cart"} · {money(priceCents*qty)}</Button>
+   </div></div>}
  </div>;
 }

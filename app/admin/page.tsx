@@ -18,7 +18,7 @@ export default function Admin() {
   const [pq, setPq] = useState(""); const [pcat, setPcat] = useState(""); const [products, setProducts] = useState<any[]>([]);
   const [ptotal, setPtotal] = useState<number | null>(null); const [searching, setSearching] = useState(false);
   const [orderFilter, setOrderFilter] = useState("all"); const [openOrder, setOpenOrder] = useState<string>("");
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(""); const [answers, setAnswers] = useState<any>({});
 
   useEffect(() => { fetch("/api/admin?check=1").then(r => r.json())
     .then(d => setLocked(!d.adminConfigured)).catch(() => setLocked(null)); }, []);
@@ -66,7 +66,7 @@ export default function Admin() {
       <h1 className="text-2xl font-black">Museshop Admin</h1>
       <nav className="flex flex-wrap gap-1 text-xs font-bold">
         {[["#dashboard", "Dashboard"], ["#automation", "Automation"], ["#products", "Products"],
-          ["#orders", "Orders"], ["#supplier-queue", "Supplier payments"], ["#services", "Services"]]
+          ["#orders", "Orders"], ["#questions", "Questions"], ["#supplier-queue", "Supplier payments"], ["#services", "Services"]]
           .map(([href, label]) => <a key={href} href={href} className="rounded-full border bg-white px-3 py-1.5 hover:bg-violet-50">{label}</a>)}
       </nav>
       <Button size="sm" variant="outline" className="ml-auto" onClick={load}>Refresh</Button>
@@ -260,6 +260,27 @@ export default function Admin() {
     </section>
 
     {/* Existing services + supplier keys */}
+    <section id="questions" className="bg-white rounded-3xl border p-5">
+      <h2 className="font-black text-lg">Customer questions</h2>
+      <p className="text-sm text-zinc-500">Answer here — the answer appears on the product page. Unanswered questions stay hidden from customers.</p>
+      {(data.questions || []).length === 0
+        ? <p className="mt-3 text-sm text-zinc-500">No questions yet.</p>
+        : <div className="mt-3 grid gap-3">{(data.questions || []).map((q: any) => (
+          <div key={q.id} className="border rounded-2xl p-4">
+            <p className="text-sm"><b>Q:</b> {q.question} <span className="text-zinc-400">— {q.name} · product {q.productId}</span></p>
+            {q.answer
+              ? <p className="mt-1 text-sm text-zinc-600"><b className="text-violet-700">Your answer:</b> {q.answer}</p>
+              : <form className="mt-2 flex gap-2" onSubmit={e => { e.preventDefault();
+                  act("answer" + q.id, () => call({ action: "answerQuestion", id: q.id, answer: answers[q.id] || "" })); }}>
+                  <input required value={answers[q.id] || ""} placeholder="Write your answer…"
+                    onChange={e => setAnswers({ ...answers, [q.id]: e.target.value })}
+                    className="flex-1 h-11 rounded-xl border px-3 text-sm" />
+                  <Button disabled={busy === "answer" + q.id}>Answer</Button>
+                </form>}
+          </div>))}
+        </div>}
+    </section>
+
     <section id="services" className="bg-white rounded-3xl border p-5">
       <h2 className="font-black text-lg">Backend Services</h2>
       <div className="mt-4 grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{(data.services || []).map((sv: any) =>

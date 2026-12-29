@@ -58,6 +58,7 @@ function render() {
 
   renderPinned();
   renderOrders();
+  renderQuestions();
   renderSupplierQueue();
 }
 
@@ -231,3 +232,33 @@ document.addEventListener("change", (e) => {
   const sel = e.target.closest("[data-status]");
   if (sel) act(() => post({ action: "orderStatus", id: sel.dataset.status, status: sel.value }), "Status updated.");
 });
+
+// Customer questions: jawab yahan, product page par dikhega.
+function renderQuestions() {
+  const el = $("questions-list");
+  if (!el) return;
+  const list = data.questions || [];
+  el.innerHTML = list.length ? list.map((q) => `
+    <div class="order">
+      <p><b>Q:</b> ${esc(q.question)} <span class="muted">— ${esc(q.name)} · product ${esc(q.productId)}</span></p>
+      ${q.answer
+        ? `<p class="muted"><b>Your answer:</b> ${esc(q.answer)}</p>`
+        : `<form data-answer="${esc(q.id)}" style="display:flex;gap:8px;margin-top:8px">
+             <input required placeholder="Write your answer…" style="flex:1">
+             <button type="submit">Answer</button>
+           </form>`}
+    </div>`).join("")
+    : '<p class="muted">No questions yet.</p>';
+  el.querySelectorAll("form[data-answer]").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const answer = form.querySelector("input").value.trim();
+      if (!answer) return;
+      try {
+        await post({ action: "answerQuestion", id: form.dataset.answer, answer });
+        notice("Answer published on the product page.");
+        await load();
+      } catch (err) { notice(err.message); }
+    });
+  });
+}

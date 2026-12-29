@@ -5,3 +5,18 @@ body { background:#faf9fc; color:#171321; font-family:var(--font-sans); }
 .grad { background:linear-gradient(120deg,#6d28d9,#db2777 55%,#f59e0b); }
 .grad-text { background:linear-gradient(120deg,#6d28d9,#db2777); -webkit-background-clip:text; background-clip:text; color:transparent; }
 .no-scrollbar::-webkit-scrollbar{display:none} .no-scrollbar{scrollbar-width:none}
+
+/* Dark mode: class toggle se, asal rang wahi brand wale */
+html.dark body { background:#12101a; color:#f2f0f8; }
+html.dark .bg-white { background-color:#1d1a2b !important; }
+html.dark .bg-\[\#faf9fc\]\/95 { background-color:rgba(18,16,26,.95) !important; }
+html.dark .glass { background:rgba(29,26,43,.88); }
+html.dark .text-zinc-900, html.dark .text-zinc-800 { color:#f2f0f8 !important; }
+html.dark .text-zinc-600, html.dark .text-zinc-500 { color:#b8b3cc !important; }
+html.dark .text-zinc-400 { color:#8f89a8 !important; }
+html.dark .border, html.dark .border-violet-50, html.dark .border-violet-100,
+html.dark .border-t, html.dark .border-b { border-color:#322d4a !important; }
+html.dark input, html.dark select, html.dark textarea { background-color:#171423; color:#f2f0f8; }
+html.dark .bg-zinc-50, html.dark .bg-zinc-100 { background-color:#262138 !important; }
+html.dark .bg-violet-50 { background-color:#2a2145 !important; }
+html.dark footer { background-color:#171423 !important; }

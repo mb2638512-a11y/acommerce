@@ -7,6 +7,7 @@ import { placeSupplierOrder, supplierTracking } from "@/lib/ds";
 import { getSettings, saveSettings, listFeatured, pinProduct, unpinProduct } from "@/lib/settings";
 import { searchAliExpress, getAliCategories } from "@/lib/catalog";
 import { rateLimit, clientIp } from "@/lib/ratelimit";
+import { listQuestions, answerQuestion } from "@/lib/questions";
 
 
 // CORS: sirf alag admin site + localhost. Password header x-admin-password.
@@ -42,6 +43,7 @@ async function getAdmin(req:Request){
  if(!isAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=readDB(); const keys=readKeys(); const orders=await listOrders(); const catalog=await getLiveCatalog(); const stats=catalogStats(catalog);
  const settings=await getSettings(); const featured=await listFeatured();
+ const questions=await listQuestions().catch(()=>[]);
  const cats=await getAliCategories(8000).catch(()=>null);
  const paidOrders=orders.filter(o=>o.paidAt);
  const supplierCostOf=(o:any)=>o.items.reduce((sum:number,i:any)=>sum+(i.costCents||0)*i.qty,0)+(o.freightCents||0);
@@ -67,7 +69,7 @@ async function getAdmin(req:Request){
  return NextResponse.json({
   products:catalog.products.slice(0,50), productCount:stats.total, sellable:stats.sellable,
   unpriced:stats.unpriced, lowStock:stats.lowStock, storageProducts:0, syncedAt:catalog.syncedAt,
-  orders,coupons:db.coupons,subscribers:db.subscribers,syncLogs:db.syncLogs,
+  orders,questions,coupons:db.coupons,subscribers:db.subscribers,syncLogs:db.syncLogs,
   profitPercent:settings.markupPercent,categories:dashboard.categories,settings,featured,dashboard,
   suppliers:SUPPLIERS.map(s=>({name:s,connected:!!(keys[s]?.apiKey||keys[s]?.appKey),
     markupPercent:db.profitPercent,autoPush:!!keys[s]?.autoPush,
@@ -202,6 +204,9 @@ async function postAdmin(req:Request){
      }catch{ failed++; }
    }
    return NextResponse.json({ok:true,checked:targets.length,synced,failed}); }
+ if(b.action==="answerQuestion"){
+   const ok=await answerQuestion(cleanText(b.id,40),cleanText(b.answer,1000));
+   return NextResponse.json({ok,questions:await listQuestions().catch(()=>[])}); }
  return NextResponse.json({error:"Unknown action"},{status:400});
 }
 

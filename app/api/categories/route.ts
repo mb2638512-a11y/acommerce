@@ -9,7 +9,13 @@ export async function GET(req:Request){
   const limit=Math.min(Math.max(Number(u.searchParams.get("limit")||100)||100,1),200);
   const offset=Math.max(Number(u.searchParams.get("offset")||0)||0,0);
   const parent=u.searchParams.get("parent")||"";
-  const {categories,total,connected,error,deep,syncing,topTotal,lastSyncAt,complete,pendingExpand}=await getAliCategories(8000);
+  // Pehle page (search/pagination nahi) par jawab se pehle 12 supplier
+  // calls ka chhota sync batch await hota hai, 8s budget ke andar — har
+  // categories page visit par count/pending asal mein aage barhta hai.
+  // Scroll/search calls par batch nahi, taake supplier hammer na ho.
+  const awaitBatchCalls=!q&&offset===0?12:0;
+  const {categories,total,connected,error,deep,syncing,topTotal,lastSyncAt,complete,pendingExpand}
+    =await getAliCategories(8000,{awaitBatchCalls,batchBudgetMs:8000});
   // parent=0 sirf top categories, parent=<id> uski subcategories.
   const ids=new Set(categories.map(c=>c.id));
   const scoped=parent==="0"

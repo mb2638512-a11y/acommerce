@@ -316,6 +316,7 @@ const CATEGORY_CONCURRENCY = 4;
 type CatRow = AliCategory & { expanded:number }; // 0=nahi,1=parent-mode,2=mukammal
 const catStore = new Map<string,CatRow>();
 let catLoadedAt = 0;               // D1 se aakhri load
+let catLoadedUpdatedAt = 0;        // incremental load ka watermark
 let catInflight: Promise<CategorySyncReport>|null = null;
 let catState: Record<string,string> = {};
 let feedNames: FeedName[] = [];
@@ -377,14 +378,22 @@ async function loadCategoriesFromD1(force=false): Promise<boolean> {
   if (!force && catLoadedAt && Date.now()-catLoadedAt < 5*60_000) return catStore.size>0;
   const db = await catDb(); if (!db) return false;
   try {
+    // Force load par bhi poori table nahi: sirf watermark ke baad badli
+    // rows (doosre isolate ka batch) — 9k categories par bhi sasta rahe.
+    const since = catLoadedAt ? Math.max(0,catLoadedUpdatedAt-1000) : 0;
     const rows = await db.prepare(
-      "SELECT id,name,parent_id,source,expanded FROM categories").all();
+      "SELECT id,name,parent_id,source,expanded,updated_at FROM categories WHERE updated_at>=? ORDER BY updated_at")
+      .bind(since).all();
     for (const r of rows?.results||[]) {
       const id=String(r.id);
+      catLoadedUpdatedAt=Math.max(catLoadedUpdatedAt,Number(r.updated_at)||0);
       if (!catStore.has(id)) catStore.set(id,{id,name:String(r.name),
         parentId:String(r.parent_id||"0"),source:String(r.source||"api"),
         expanded:Number(r.expanded)||0});
       else { const cur=catStore.get(id)!;
+        cur.name=String(r.name);
+        if ((!cur.parentId||cur.parentId==="0") && String(r.parent_id||"0")!=="0")
+          cur.parentId=String(r.parent_id);
         cur.expanded=Math.max(cur.expanded,Number(r.expanded)||0); }
     }
     const st = await db.prepare("SELECT key,value FROM category_sync_state").all();
@@ -467,11 +476,11 @@ function parseCategories(root:any, into:Map<string,AliCategory>){
 // Ek category ke bachay. Pehle parent_category_id mode; kuch naya na mile to
 // agli dafa category_id mode (supplier kabhi ek param ignore kar deta hai —
 // 547 par rukne ki ek wajah yahi thi). Error alag wapas, taake backoff lage.
-async function fetchCategoryChildren(parentId:string, mode:0|1):
+async function fetchCategoryChildren(parentId:string, mode:0|1, timeoutMs=6000):
   Promise<{children:AliCategory[];error?:string}> {
   const r=await aliCall("aliexpress.ds.category.get",
     mode===0?{parent_category_id:parentId,language:"en"}
-            :{category_id:parentId,language:"en"},1,6000);
+            :{category_id:parentId,language:"en"},1,timeoutMs);
   if(!r) return {children:[],error:"no-keys"};
   const err=r.data?.error_response;
   if(err) return {children:[],error:`${err.code||"error"}: ${err.msg||""}`.trim()};
@@ -480,8 +489,8 @@ async function fetchCategoryChildren(parentId:string, mode:0|1):
   const found=parseCategories(root,new Map());
   return {children:[...found.values()].filter(c=>c.id!==parentId)};
 }
-async function seedCategories(): Promise<number> {
-  const {children,error} = await fetchCategoryChildren("0",0);
+async function seedCategories(timeoutMs=6000): Promise<number> {
+  const {children,error} = await fetchCategoryChildren("0",0,timeoutMs);
   if (error || !children.length) return 0;
   const added:CatRow[] = [];
   for (const c of children) if (!catStore.has(c.id)) {
@@ -492,9 +501,14 @@ async function seedCategories(): Promise<number> {
   return added.length;
 }
 
-// Ek batch expand karo (automation + background). maxCalls supplier calls
-// ki hadd hai; 429/rate error par foran ruk kar backoff state mein save.
-export async function expandCategoryBatch(maxCalls=48): Promise<CategorySyncReport> {
+// Ek batch expand karo (automation + categories API ka awaited chhota
+// batch). maxCalls supplier calls ki hadd hai; budgetMs ho to us se zyada
+// nayi wave shuru nahi hoti. Har wave ke baad progress D1 mein save hai —
+// isolate beech mein mar bhi jaye to expanded flags/bachay zaya nahi hote
+// (pehle persist sirf batch ke aakhir mein tha, yahi 547 par phansne ki
+// wajah thi). 429/rate error par foran ruk kar backoff state mein save.
+export async function expandCategoryBatch(maxCalls=48,
+  opts:{budgetMs?:number;fetchTimeoutMs?:number}={}): Promise<CategorySyncReport> {
   const report=():CategorySyncReport=>{
     const pending=pendingExpandIds().length;
     return { total:catStore.size,
@@ -508,23 +522,43 @@ export async function expandCategoryBatch(maxCalls=48): Promise<CategorySyncRepo
   };
   if (catInflight) return catInflight;
   const job=(async():Promise<CategorySyncReport>=>{
+    const startedAt=Date.now();
+    const budgetMs=opts.budgetMs||0;
+    const remainingMs=()=>budgetMs?budgetMs-(Date.now()-startedAt):Infinity;
     const out=report();
     const k=readKeys().aliexpress||{};
     if(!k.appKey||!k.appSecret) return out;
-    await loadCategoriesFromD1().catch(()=>false);
+    await loadCategoriesFromD1(!!budgetMs).catch(()=>false);
     out.added += await flushProductCategories().catch(()=>0);
-    if (!catStore.size) out.added += await seedCategories().catch(()=>0);
+    if (!catStore.size) out.added += await seedCategories(
+      Math.min(opts.fetchTimeoutMs||6000,Math.max(800,remainingMs()-300))).catch(()=>0);
     const backoffUntil=Number(catState.backoff_until||0);
     if (Date.now()<backoffUntil) return {...report(),added:out.added};
-    let calls=0, failures=0, added=out.added;
+    let calls=0, failures=0, added=out.added, persistedCalls=0;
     const touched=new Map<string,CatRow>();
+    // Har wave ka progress foran D1 mein — batch adhoora reh jaye tab bhi
+    // agli call wahi se aage barhti hai, wahi categories dobara nahi.
+    const persistProgress=async()=>{
+      const hadProgress=touched.size>0;
+      if (hadProgress) { await persistCategories([...touched.values()]); touched.clear(); }
+      const now=Date.now();
+      await persistCatState({last_batch_at:String(now),
+        ...(hadProgress?{last_sync_at:String(now)}:{}),
+        total:String(catStore.size),
+        calls_total:String(Number(catState.calls_total||0)+(calls-persistedCalls)),
+        ...(Date.now()>=Number(catState.backoff_until||0)?{backoff_until:"0"}:{})});
+      persistedCalls=calls;
+    };
     while (calls<maxCalls) {
+      if (remainingMs()<700) break; // time budget khatam — agli call aage barhegi
       const queue=pendingExpandIds().slice(0,Math.min(CATEGORY_CONCURRENCY,maxCalls-calls));
       if (!queue.length) break;
+      const waveTimeout=Math.min(opts.fetchTimeoutMs||6000,
+        Math.max(700,remainingMs()-300));
       const results=await Promise.all(queue.map(async id=>{
         const row=catStore.get(id)!;
         const mode=(row.expanded===0?0:1) as 0|1;
-        return {id,row,mode,...await fetchCategoryChildren(id,mode).catch(
+        return {id,row,mode,...await fetchCategoryChildren(id,mode,waveTimeout).catch(
           ()=>({children:[] as AliCategory[],error:"fetch-fail"}))};
       }));
       calls+=queue.length;
@@ -547,20 +581,17 @@ export async function expandCategoryBatch(maxCalls=48): Promise<CategorySyncRepo
         res.row.expanded = newChildren>0 ? 2 : (res.mode===0?1:2);
         touched.set(res.id,res.row);
       }
+      await persistProgress();
       if (rateLimited || batchFailures===queue.length) {
         const waitMs = rateLimited?15*60_000:5*60_000;
         await persistCatState({backoff_until:String(Date.now()+waitMs),
           last_error:results.find(r=>r.error)?.error?.slice(0,200)||"batch-fail"});
-        break; // supplier ko hammer nahi — baad mein automation phir chalega
+        break; // supplier ko hammer nahi — backoff ke baad phir chalega
       }
-      if (calls<maxCalls) await new Promise(s=>setTimeout(s,150));
+      if (calls<maxCalls && remainingMs()>900)
+        await new Promise(s=>setTimeout(s,150));
     }
-    await persistCategories([...touched.values()]);
-    const now=Date.now();
-    await persistCatState({last_batch_at:String(now),last_sync_at:String(now),
-      total:String(catStore.size),
-      calls_total:String(Number(catState.calls_total||0)+calls),
-      ...(Date.now()>=Number(catState.backoff_until||0)?{backoff_until:"0"}:{})});
+    if (touched.size || (calls>persistedCalls)) await persistProgress();
     return {...report(),calls,failures,added};
   })().catch(()=>report()).finally(()=>{ catInflight=null; });
   catInflight=job;
@@ -642,19 +673,29 @@ function categoriesResult(connected=true,error?:string):AliCategoriesResult{
     complete:data.length>0&&pendingExpandIds().length===0,
     pendingExpand:pendingExpandIds().length };
 }
-export async function getAliCategories(waitMs=4000):Promise<AliCategoriesResult>{
+export async function getAliCategories(waitMs=4000,
+  opts:{awaitBatchCalls?:number;batchBudgetMs?:number}={}):Promise<AliCategoriesResult>{
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret)
     return {categories:[],total:0,connected:false,
       error:"AliExpress keys not saved — categories keys ke baad live aayengi"};
-  await loadCategoriesFromD1().catch(()=>false);
-  // Sync adhoora ho aur aakhri batch ko kuch waqt ho gaya ho to peeche
-  // chhota batch chalao — customer intezar nahi karega, count barhta rahega.
-  const lastBatch=Number(catState.last_batch_at||0);
+  await loadCategoriesFromD1(!!opts.awaitBatchCalls).catch(()=>false);
   const needsSync=!catStore.size||pendingExpandIds().length>0;
-  if (needsSync && !catInflight && Date.now()-lastBatch>10*60_000
-      && Date.now()>=Number(catState.backoff_until||0))
-    void expandCategoryBatch(catStore.size?24:64).catch(()=>{});
+  // Pehle yahan `void expandCategoryBatch(...)` background mein chalta tha:
+  // Workers par jawab bhejte hi isolate mar jata tha, batch kabhi persist
+  // nahi hota tha aur count 547 par phansa raha (syncing:true ke sath).
+  // Ab categories API jawab se PEHLE chhota batch await karti hai (time
+  // budget ke andar), taake har page/API call par sync asal mein aage
+  // barhe. Backoff mein ho to supplier ko bilkul call nahi hoti.
+  if (needsSync && opts.awaitBatchCalls
+      && Date.now()>=Number(catState.backoff_until||0)) {
+    const budgetMs=opts.batchBudgetMs||8000;
+    await Promise.race([
+      expandCategoryBatch(opts.awaitBatchCalls,
+        {budgetMs,fetchTimeoutMs:3500}).catch(()=>null),
+      new Promise(r=>setTimeout(r,budgetMs+1500)),
+    ]);
+  }
   if (waitMs>0 && !catStore.size && catInflight)
     await Promise.race([catInflight,new Promise(r=>setTimeout(r,waitMs))]);
   if (catStore.size) return categoriesResult();

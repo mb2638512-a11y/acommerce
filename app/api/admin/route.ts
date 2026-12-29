@@ -42,7 +42,7 @@ async function getAdmin(req:Request){
  if(!isAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=readDB(); const keys=readKeys(); const orders=await listOrders(); const catalog=await getLiveCatalog(); const stats=catalogStats(catalog);
  const settings=await getSettings(); const featured=await listFeatured();
- const cats=await getAliCategories().catch(()=>null);
+ const cats=await getAliCategories(8000).catch(()=>null);
  const paidOrders=orders.filter(o=>o.paidAt);
  const supplierCostOf=(o:any)=>o.items.reduce((sum:number,i:any)=>sum+(i.costCents||0)*i.qty,0)+(o.freightCents||0);
  const supplierQueue=orders.filter(o=>o.supplierOrderId&&!o.supplierPaidAt&&o.status!=="cancelled");
@@ -59,6 +59,9 @@ async function getAdmin(req:Request){
   confirmed:orders.filter(o=>o.status==="confirmed").length,
   processing:orders.filter(o=>o.status==="processing").length,
   productsLive:stats.total, categories:cats?.total||stats.allCategories,
+  // Live catalog access hai, stored products 0 (111M storage sync nahi hota).
+  catalogMode:"live", storedProducts:0,
+  categoriesDeep:!!cats?.deep, categoriesSyncing:!!cats?.syncing,
  };
  const bySource=(s:string)=>catalog.products.filter(p=>p.source===s).length;
  return NextResponse.json({

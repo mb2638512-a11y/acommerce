@@ -3,9 +3,12 @@ import { readKeys, type Product } from "./db";
 import { getSettings, listFeatured } from "./settings";
 
 // Museshop — sirf AliExpress. Printful/Printify/CJ/DummyJSON hata diye gaye.
-// 111M+ catalog kabhi storage/RAM mein sync nahi hota: search/feed page par
+// LIVE CATALOG ACCESS, STORED PRODUCTS = 0: 111M+ catalog storage/RAM mein
+// sync NAHI hota (na mumkin hai, na zaroorat) — search/feed page par
 // server-side live AliExpress API se sirf wahi page (max 50) aata hai,
 // Boss ka 25% munafa lag kar. Sirf recent pages ka chhota RAM cache hai.
+// Categories albata gehra sync hoti hain (top + subcategories, neeche dekho)
+// kyunke unki tadaad hazaron mein hai, karoron mein nahi.
 // Keys Boss Cloudflare secrets/Admin mein paste karega — chat/GitHub kabhi nahi.
 
 export type SourceStatus = { supplier:string; connected:boolean; products:number; priced:number; remoteTotal?:number|null; detail?:string; error?:string };
@@ -15,7 +18,7 @@ export type RemotePage = { products:Product[]; total:number|null; status:SourceS
 export const ALI_CATEGORIES = ["Electronics","Phones & Accessories","Fashion","Home & Garden","Beauty & Health","Sports & Outdoors","Toys & Hobbies","Automotive","Jewelry & Watches","Bags & Shoes"];
 
 const pageCache = new Map<string,{at:number;data:RemotePage}>();
-export const AUTO_SYNC = { productPageSeconds: 60, categoriesSeconds: 15*60, frontendSeconds: 60 } as const;
+export const AUTO_SYNC = { productPageSeconds: 60, categoriesSeconds: 60*60, frontendSeconds: 60 } as const;
 const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
 // Stale-while-revalidate: fresh 60s, phir 10 min tak purana cache foran
 // do aur background mein refresh karo; supplier error/429 par bhi purana
@@ -142,14 +145,14 @@ function aliSign(params:Record<string,string>,secret:string){
   const base=Object.keys(params).sort().map(x=>x+params[x]).join("");
   return crypto.createHash("md5").update(secret+base+secret).digest("hex").toUpperCase();
 }
-export async function aliCall(method:string, extra:Record<string,string>){
+export async function aliCall(method:string, extra:Record<string,string>, tries=2){
   const k=readKeys().aliexpress||{};
   if(!k.appKey||!k.appSecret) return null;
   const params:Record<string,string>={method,app_key:k.appKey,
     timestamp:new Date().toISOString().slice(0,19).replace("T"," "),format:"json",v:"2.0",sign_method:"md5",
     ...(k.accessToken?{session:k.accessToken}:{}),...extra};
   params.sign=aliSign(params,k.appSecret);
-  return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params));
+  return getJSON("https://api-sg.aliexpress.com/sync?"+new URLSearchParams(params), tries);
 }
 
 export async function searchAliExpress(q:string,page:number,size:number,sort="",fallback=false,categoryId=""):Promise<RemotePage>{
@@ -194,8 +197,16 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
     trending:"orders,desc",rating:"evaluation_rate,desc"};
   // Homepage feed: "hot products" total sirf ~11 deta tha. Broad keywords
   // page ke hisaab se rotate — har page bhara aur mukhtalif milega.
-  const FEED_KEYWORDS=["phone accessories","wireless earbuds","smart watch","shoes","home gadgets","beauty essentials"];
-  const keyword=(q||FEED_KEYWORDS[(Math.max(page,1)-1)%FEED_KEYWORDS.length]).slice(0,200);
+  const FEED_KEYWORDS=["phone accessories","wireless earbuds","smart watch","shoes","home gadgets",
+    "beauty essentials","kitchen gadgets","led lights","backpack","sunglasses","water bottle",
+    "hair dryer","yoga mat","toy car","wall clock","desk lamp","winter gloves","pet supplies"];
+  // Feed variety: aadhe pages keyword, aadhe asal top-category naam rotate —
+  // homepage par har page mukhtalif qisam ke products dikhenge.
+  const feedCats=(catCache?.data||[]).filter(c=>c.parentId==="0"||c.parentId==="").map(c=>c.name);
+  const feedPick=feed&&feedCats.length&&page%2===0
+    ? feedCats[Math.floor(page/2)%feedCats.length]
+    : FEED_KEYWORDS[(Math.max(page,1)-1)%FEED_KEYWORDS.length];
+  const keyword=(q||feedPick).slice(0,200);
   const r=await aliCall("aliexpress.ds.text.search",{
     keyWord:keyword,local:"en_US",countryCode:"PK",currency:"USD",
     ...(aliSort[sort]?{sortBy:aliSort[sort]}:{sortBy:"orders,desc"}),
@@ -244,37 +255,134 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   return data;
 }
 
-export type AliCategory = { id:string; name:string; parentId:string };
-let catCache:{at:number;data:AliCategory[]}|null=null;
-export async function getAliCategories():Promise<{categories:AliCategory[];total:number;connected:boolean;error?:string}>{
-  if(catCache && Date.now()-catCache.at<CATEGORY_TTL)
-    return {categories:catCache.data,total:catCache.data.length,connected:true};
-  const staleCats=catCache; // error par purani categories chalengi
-  const k=readKeys().aliexpress||{};
-  if(!k.appKey||!k.appSecret)
-    return {categories:[],total:0,connected:false,error:"AliExpress keys not saved — 5,900 categories keys ke baad live aayengi"};
-  const r=await aliCall("aliexpress.ds.category.get",{parent_category_id:"0",language:"en"});
-  const root=r?.data?.aliexpress_ds_category_get_response?.resp_result?.result
-    ||r?.data?.aliexpress_ds_category_get_response?.result||r?.data;
-  const found=new Map<string,AliCategory>();
+export type AliCategory = { id:string; name:string; parentId:string; depth?:number };
+export type AliCategoriesResult = { categories:AliCategory[]; total:number; connected:boolean;
+  error?:string; deep?:boolean; syncing?:boolean; topTotal?:number };
+// Categories gehra sync: ds.category.get parent 0 sirf upar ki satah deta hai
+// (live par 547). Asal kul tadaad ke liye har category ko parent bana kar uski
+// subcategories bhi laate hain (BFS, depth 4 tak, batch parallel, call cap).
+// Count hamesha asal fetched count hai — fake 5,900/10k kabhi nahi. Cap ya
+// rate-limit par jitna aa gaya wahi count hai aur syncing/partial label lagta hai.
+const CATEGORY_DEEP_TTL = 6*60*60*1000; // gehra sync 6 ghante cache
+const CATEGORY_MAX_CALLS = 600;          // ek sync mein zyada se zyada API calls
+const CATEGORY_CONCURRENCY = 6;          // parallel calls (rate-limit ka khayal)
+const CATEGORY_MAX_DEPTH = 4;            // top(0) -> sub -> sub-sub -> sub-sub-sub
+let catCache:{at:number;data:AliCategory[];deep:boolean;complete:boolean}|null=null;
+let catInflight:Promise<void>|null=null;
+
+function parseCategories(root:any, into:Map<string,AliCategory>){
   const walk=(v:any)=>{
     if(!v||typeof v!=="object") return;
     if(Array.isArray(v)){ v.forEach(walk); return; }
     const id=v.category_id??v.categoryId, name=v.category_name??v.categoryName;
-    if(id!=null&&name) found.set(String(id),{id:String(id),name:String(name),
-      parentId:String(v.parent_category_id??v.parentCategoryId??"0")});
+    if(id!=null&&name&&!isHaramText(String(name)))
+      into.set(String(id),{id:String(id),name:String(name),
+        parentId:String(v.parent_category_id??v.parentCategoryId??"0")});
     Object.values(v).forEach(walk);
   };
   walk(root);
-  const categories=[...found.values()].filter(c=>!isHaramText(c.name));
-  if(!categories.length){
-    if(staleCats) return {categories:staleCats.data,total:staleCats.data.length,connected:true};
-    const err=r?.data?.error_response;
-    return {categories:[],total:0,connected:false,
-      error:err?`${err.code}: ${err.msg}`:"AliExpress categories nahi mili — approval check karein"};
+  return into;
+}
+function withDepths(cats:AliCategory[]):AliCategory[]{
+  const byId=new Map(cats.map(c=>[c.id,c]));
+  const depthOf=(c:AliCategory,seen=new Set<string>()):number=>{
+    if(c.parentId==="0"||c.parentId===""||seen.has(c.id)) return 0;
+    const parent=byId.get(c.parentId);
+    if(!parent) return 1; // parent list mein nahi — kam az kam sub hai
+    seen.add(c.id);
+    return depthOf(parent,seen)+1;
+  };
+  return cats.map(c=>({...c,depth:depthOf(c)}))
+    .sort((a,b)=>(a.depth!-b.depth!)||a.name.localeCompare(b.name));
+}
+async function fetchCategoryChildren(parentId:string):Promise<AliCategory[]|null>{
+  const r=await aliCall("aliexpress.ds.category.get",
+    {parent_category_id:parentId,language:"en"},1);
+  if(!r||r.data?.error_response) return null;
+  const root=r.data?.aliexpress_ds_category_get_response?.resp_result?.result
+    ||r.data?.aliexpress_ds_category_get_response?.result||r.data;
+  const found=parseCategories(root,new Map());
+  // Sirf asal bachay rakho (response mein parent khud bhi aa sakta hai).
+  return [...found.values()].filter(c=>c.id!==parentId);
+}
+async function syncCategoriesDeep(seed:AliCategory[]){
+  const found=new Map(seed.map(c=>[c.id,c]));
+  const expanded=new Set<string>(["0"]);
+  let calls=0, failures=0, complete=true;
+  // BFS: pehle kam depth wali categories expand karo taake breadth pehle mile.
+  let queue=withDepths([...found.values()])
+    .filter(c=>(c.depth??0)<CATEGORY_MAX_DEPTH).map(c=>c.id);
+  while(queue.length){
+    if(calls>=CATEGORY_MAX_CALLS){ complete=false; break; }
+    const batch=queue.splice(0,Math.min(CATEGORY_CONCURRENCY,CATEGORY_MAX_CALLS-calls))
+      .filter(id=>!expanded.has(id));
+    if(!batch.length) continue;
+    batch.forEach(id=>expanded.add(id));
+    calls+=batch.length;
+    const results=await Promise.all(batch.map(id=>fetchCategoryChildren(id).catch(()=>null)));
+    let batchOk=0;
+    results.forEach((children,i)=>{
+      if(!children){ failures++; return; }
+      batchOk++;
+      for(const child of children){
+        const isNew=!found.has(child.id);
+        // Parent link theek rakho: jis ko expand kiya wahi asal parent hai
+        // agar response parent 0/ghalat de.
+        if(child.parentId==="0"||child.parentId==="") child.parentId=batch[i];
+        found.set(child.id,child);
+        if(isNew) queue.push(child.id);
+      }
+    });
+    // Rate-limit/error par ruk jao — purana/partial cache chalega, count asal.
+    if(batchOk===0){ complete=false; break; }
+    // Har batch ke baad cache update: count sync ke doran bhi barhta dikhe.
+    catCache={at:Date.now(),data:withDepths([...found.values()]),deep:true,complete:false};
+    // Queue ko depth ke hisaab se dobara tartib do (naye gehray baad mein).
+    const depths=new Map(catCache.data.map(c=>[c.id,c.depth??9]));
+    queue=[...new Set(queue)].filter(id=>!expanded.has(id)&&(depths.get(id)??9)<CATEGORY_MAX_DEPTH)
+      .sort((a,b)=>(depths.get(a)??9)-(depths.get(b)??9));
   }
-  catCache={at:Date.now(),data:categories};
-  return {categories,total:categories.length,connected:true};
+  catCache={at:Date.now(),data:withDepths([...found.values()]),deep:true,complete};
+  return {calls,failures,complete,total:found.size};
+}
+function categoriesResult(connected=true,error?:string):AliCategoriesResult{
+  const data=catCache?.data||[];
+  return { categories:data, total:data.length, connected, error,
+    deep:!!catCache?.deep, syncing:!!catInflight,
+    topTotal:data.filter(c=>c.parentId==="0"||c.parentId==="").length };
+}
+export async function getAliCategories(waitMs=4000):Promise<AliCategoriesResult>{
+  const now=Date.now();
+  if(catCache?.deep && catCache.complete && now-catCache.at<CATEGORY_DEEP_TTL)
+    return categoriesResult();
+  if(catCache && !catCache.deep && now-catCache.at<CATEGORY_TTL && !catInflight)
+    return categoriesResult();
+  const k=readKeys().aliexpress||{};
+  if(!k.appKey||!k.appSecret)
+    return {categories:[],total:0,connected:false,
+      error:"AliExpress keys not saved — categories keys ke baad live aayengi"};
+  if(!catInflight){
+    catInflight=(async()=>{
+      // Seed: parent 0 (upar ki satah). Fail ho to purana cache hi chalega.
+      const seedChildren=await fetchCategoryChildren("0").catch(()=>null);
+      // Purana gehra data seed mein mila lo taake dobara sync par count
+      // peeche na jaye.
+      const merged=new Map((catCache?.data||[]).map(c=>[c.id,c]));
+      (seedChildren||[]).forEach(c=>merged.set(c.id,c));
+      const seed=[...merged.values()];
+      if(!seed.length) return;
+      if(!catCache?.deep)
+        catCache={at:Date.now(),data:withDepths(seed),deep:false,complete:false};
+      await syncCategoriesDeep(seed);
+    })().catch(()=>{}).finally(()=>{ catInflight=null; });
+  }
+  // Pehli dafa cache khaali ho to thoda intezar karo taake count gehra mile;
+  // warna purana cache foran do, sync peeche chalta rahega.
+  if(waitMs>0 && (!catCache || !catCache.deep))
+    await Promise.race([catInflight,new Promise(r=>setTimeout(r,waitMs))]);
+  if(catCache?.data.length) return categoriesResult();
+  return {categories:[],total:0,connected:false,syncing:!!catInflight,
+    error:"AliExpress categories nahi mili — approval check karein"};
 }
 
 export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
@@ -290,8 +398,15 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
   const offset=Math.max(opts.offset||0,0);
   const page=Math.floor(offset/limit)+1;
-  const keyword=[q,cat].filter(Boolean).join(" ").trim();
-  const remote=await searchAliExpress(opts.categoryId?q:keyword,page,limit,sort,false,opts.categoryId||"");
+  // Category filter: DS text search categoryId nahi leta, is liye category
+  // ka naam keyword mapping se jata hai (id se naam gehre sync se milta hai).
+  let catName=cat;
+  if(opts.categoryId&&!catName){
+    const cats0=await getAliCategories(0).catch(()=>null);
+    catName=cats0?.categories.find(c=>c.id===opts.categoryId)?.name||"";
+  }
+  const keyword=[q,catName].filter(Boolean).join(" ").trim();
+  const remote=await searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||"");
   const settings=await getSettings().catch(()=>null);
   const minRating=Math.min(5,Math.max(0,opts.minRating||0));
   let products=remote.products.filter(p=>
@@ -317,11 +432,14 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   if(sort==="price-desc")products=[...products].sort((a,b)=>b.priceCents-a.priceCents);
   if(sort==="rating"||sort==="trending")products=[...products].sort((a,b)=>b.rating-a.rating);
   const total=remote.total??products.length;
-  const cats=await getAliCategories().catch(()=>null);
+  const cats=await getAliCategories(0).catch(()=>null); // products na rukein, sync peeche
   const topCats=cats?.categories.filter(c=>c.parentId==="0"||c.parentId==="").slice(0,20).map(c=>c.name);
   return { products, total, localTotal:0, remoteTotal:remote.total??0, limit, offset, page,
     nextOffset:offset+limit, hasMore:remote.total!=null?page*limit<remote.total:products.length>=limit,
-    categories:topCats?.length?topCats:ALI_CATEGORIES, allCategories:cats?.total||0, categoriesTarget:5900,
+    categories:topCats?.length?topCats:ALI_CATEGORIES, allCategories:cats?.total||0,
+    categoriesDeep:!!cats?.deep, categoriesSyncing:!!cats?.syncing,
+    // Live catalog access hai, stored products 0 — 111M storage sync nahi.
+    catalogMode:"live", storedProducts:0,
     catalogTotal:total, sellable:total, unpriced:0,
     profitPercent:currentMarkup, syncedAt:lastSyncedAt, autoSync:AUTO_SYNC, fromCache:false,
     sources:[remote.status] as SourceStatus[] };

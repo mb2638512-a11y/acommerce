@@ -79,8 +79,8 @@ export default function Admin() {
         ["Profit (paid)", money(d.profitCents ?? 0)],
         ["Pending supplier payments", `${d.pendingSupplierPayments ?? queue.length} · ${money(d.pendingSupplierAmountCents ?? queueTotal)}`],
         ["Shipped", d.shipped ?? 0], ["Delivered", d.delivered ?? 0],
-        ["Products live", (d.productsLive ?? data.productCount ?? 0).toLocaleString()],
-        ["Categories", (d.categories ?? data.categories ?? 0).toLocaleString()],
+        ["Live catalog products (not stored)", (d.productsLive ?? data.productCount ?? 0).toLocaleString()],
+        ["Categories (deep sync)", (d.categories ?? data.categories ?? 0).toLocaleString()],
         ["Pending orders", d.pending ?? 0], ["Processing", d.processing ?? 0]]
         .map(([k, v]) => <div key={k as string} className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-zinc-500 font-bold uppercase">{k}</p>

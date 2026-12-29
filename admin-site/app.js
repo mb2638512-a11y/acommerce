@@ -43,8 +43,8 @@ function render() {
     ["Pending supplier payments", d.pendingSupplierPayments + " · " + money(d.pendingSupplierAmountCents)],
     ["Pending", d.pending], ["Processing", d.processing],
     ["Shipped", d.shipped], ["Delivered", d.delivered],
-    ["Live products", Number(d.productsLive || 0).toLocaleString()],
-    ["Categories", d.categories],
+    ["Live catalog products (not stored)", Number(d.productsLive || 0).toLocaleString()],
+    ["Categories (deep sync" + (d.categoriesSyncing ? ", syncing…" : "") + ")", d.categories],
   ];
   $("stats").innerHTML = stats.map(([label, value]) =>
     `<div class="stat"><b>${esc(value ?? 0)}</b><span>${esc(label)}</span></div>`).join("");

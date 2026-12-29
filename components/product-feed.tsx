@@ -12,8 +12,10 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
  const [products,setProducts]=useState<any[]>([]);
  const [loading,setLoading]=useState(true); const [loadingMore,setLoadingMore]=useState(false);
  const [err,setErr]=useState(false); const [hasMore,setHasMore]=useState(false);
+ const [meta,setMeta]=useState<any>(null);
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
+ const seenRef=useRef(new Set<string>()); const emptyStreakRef=useRef(0);
  const sentinelRef=useRef<HTMLDivElement>(null);
  const load=useCallback(async(append:boolean)=>{
   const key=deps.join("|"); keyRef.current=key;
@@ -26,11 +28,23 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    if(!r.ok) throw new Error("load");
    const d=await r.json();
    if(keyRef.current!==key) return;
+   if(!append) setMeta({searchedFor:d.searchedFor||"",originalQuery:d.originalQuery||"",total:d.total});
    let incoming=uniqProducts(d.products||[]);
    if(filter) incoming=incoming.filter(filter);
-   setProducts(prev=>append?uniqProducts([...prev,...incoming]):incoming);
+   if(!append){ seenRef.current=new Set(); emptyStreakRef.current=0; }
+   const fresh=incoming.filter((x:any)=>!seenRef.current.has(x.id));
+   fresh.forEach((x:any)=>seenRef.current.add(x.id));
+   setProducts(prev=>append?uniqProducts([...prev,...fresh]):fresh);
    offsetRef.current=d.nextOffset??((append?offsetRef.current:0)+PAGE);
    hasMoreRef.current=!!d.hasMore; setHasMore(!!d.hasMore);
+   // Page duplicate/khaali nikla lekin aage aur hai: wahin rukna nahi,
+   // agla page khud lao (lagataar 8 khaali par hi ruko).
+   if(append&&fresh.length===0&&d.hasMore&&emptyStreakRef.current<8){
+    emptyStreakRef.current++;
+    busyRef.current=false; setLoadingMore(false);
+    return load(true);
+   }
+   if(fresh.length) emptyStreakRef.current=0;
   }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },deps); // eslint-disable-line
@@ -42,15 +56,20 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
  },[load,products.length,dataSaver]);
- return {products,loading,loadingMore,err,hasMore,sentinelRef,
+ return {products,loading,loadingMore,err,hasMore,meta,sentinelRef,
   retry:()=>load(false),dataSaver};
 }
 
 export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
  feed:ReturnType<typeof useProductFeed>; emptyTitle:string; emptyText:string;
  emptyAction?:React.ReactNode; endText?:string}){
- const {products,loading,loadingMore,err,hasMore,sentinelRef,retry,dataSaver}=feed;
+ const {products,loading,loadingMore,err,hasMore,meta,sentinelRef,retry,dataSaver}=feed;
+ const corrected=meta?.searchedFor&&meta?.originalQuery&&
+  meta.searchedFor.toLowerCase()!==String(meta.originalQuery).toLowerCase();
  return <section>
+  {corrected&&products.length>0&&<p className="mb-3 text-sm font-semibold text-zinc-500">
+   Showing results for <b className="text-zinc-800">“{meta.searchedFor}”</b>
+   {" "}instead of “{meta.originalQuery}”.</p>}
   {loading&&products.length===0?<ProductGridSkeleton count={dataSaver?4:8}/>
   :err?<div className="py-16 text-center px-2">
     <RefreshCw className="mx-auto text-zinc-300" size={44}/>

@@ -26,7 +26,8 @@ function HomeInner(){
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
  const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
- const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
+ const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
+ const [searchedFor,setSearchedFor]=useState("");
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
  const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(urlParams.get("category")||""); const [catId,setCatId]=useState(urlParams.get("categoryId")||"");
  const [catQ,setCatQ]=useState(""); const [catList,setCatList]=useState<any[]>([]);
@@ -76,7 +77,7 @@ function HomeInner(){
   // session-cached products rehte hain, warna saaf Retry dikhta hai.
   const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),10_000);
   const job=fetch(url,{signal:ac.signal}).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
-   .then(d=>{ pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
+   .then(d=>{ if(d?.products?.length) pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
    .finally(()=>{ clearTimeout(kill); inflightRef.current.delete(url); });
   inflightRef.current.set(url,job); return job;
  },[]);
@@ -134,11 +135,20 @@ function HomeInner(){
     ? await pre.promise : await fetchPage(buildUrl(offset));
    if(!d) throw new Error("load");
    if(queryKeyRef.current!==key) return;
+   const before=new Set(products.map((x:any)=>x.id));
+   const fresh=(d.products||[]).filter((x:any)=>!before.has(x.id));
    const r=applyPage(d,true);
    prefetchNext(key,r.nextOffset,r.hasMore);
+   // Duplicate page par scroll na ruke: agla page khud (max 8 lagataar).
+   if(!fresh.length&&r.hasMore&&(loadMore as any)._streak<8){
+    (loadMore as any)._streak=((loadMore as any)._streak||0)+1;
+    loadingMoreRef.current=false;
+    return loadMore();
+   }
+   if(fresh.length) (loadMore as any)._streak=0;
   }catch{ if(queryKeyRef.current===key) setLoadMoreErr(true); }
   finally{ loadingMoreRef.current=false; setLoadingMore(false); }
- },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults]);
+ },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults,products]);
  // Infinite scroll: end se 1400px pehle hi agla page judna shuru.
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
@@ -184,12 +194,16 @@ function HomeInner(){
   });
   return ()=>{live=false;};
  },[personalReady]); // eslint-disable-line
- useEffect(()=>{ if(q.trim().length<2){setSuggest([]);return;}
+ useEffect(()=>{ if(q.trim().length<2){setSuggest([]);setSugCats([]);return;}
   const t=setTimeout(()=>{ suggestAbortRef.current?.abort();
    const ac=new AbortController(); suggestAbortRef.current=ac;
    fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`,{signal:ac.signal})
-   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{}); },250);
+   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{});
+   fetch(`/api/categories?q=${encodeURIComponent(q.trim())}&limit=5`,{signal:ac.signal})
+   .then(r=>r.json()).then(d=>setSugCats(d.categories||[])).catch(()=>{}); },250);
   return ()=>clearTimeout(t); },[q]);
+ // Nayi search par purana brand filter chhup kar results kam na kare.
+ useEffect(()=>{ setBrand(""); },[q,cat,catId]);
  const banners=home?.banners||[];
  useEffect(()=>{ if(banners.length<2||dataSaver)return;
   const id=setInterval(()=>setBanner(b=>(b+1)%banners.length),4000);
@@ -301,6 +315,12 @@ function HomeInner(){
      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
       onChange={e=>{const f=e.target.files?.[0]; if(f)onPhoto(f); e.target.value="";}}/>
      {showSug&&<div className="absolute left-0 right-0 top-12 z-30 bg-white rounded-2xl shadow-2xl border border-violet-50 overflow-hidden">
+      {sugCats.map((c:any)=><Link key={`cat-${c.id}`}
+       href={`/category?name=${encodeURIComponent(c.name)}&id=${encodeURIComponent(c.id)}`}
+       className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
+       <LayoutGrid size={16} className="text-violet-600 shrink-0"/>
+       <span className="flex-1 text-sm font-semibold line-clamp-1">{c.name}</span>
+       <span className="text-[11px] font-bold text-zinc-400">Category</span></Link>)}
       {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
        <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
        <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{money(p.priceCents)}</b></Link>)}
@@ -491,6 +511,9 @@ function HomeInner(){
      {c.label}<X size={12}/></button>)}
    <button className="text-xs underline" onClick={clearAllFilters}>Clear all</button></div>}
 
+  {searching&&searchedFor&&q.trim()&&searchedFor.toLowerCase()!==q.trim().toLowerCase()
+   &&products.length>0&&<p className="mt-3 text-sm font-semibold text-zinc-500">
+   Showing results for <b className="text-zinc-800">“{searchedFor}”</b> instead of “{q.trim()}”.</p>}
   {/* Masonry feed */}
   <section className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
    {uniq(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}

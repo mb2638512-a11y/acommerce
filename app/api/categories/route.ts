@@ -12,7 +12,11 @@ export async function GET(req:Request){
   const {categories,total,connected,error,deep,syncing,topTotal}=await getAliCategories(8000);
   // parent=0 sirf top categories, parent=<id> uski subcategories.
   const scoped=parent?categories.filter(c=>String(c.parentId||"0")===parent):categories;
-  const filtered=q?scoped.filter(c=>c.name.toLowerCase().includes(q)):scoped;
+  // Token search: "phone case" likhne par naam mein dono words kahin bhi
+  // hon to category mile — sirf poora jumla match karna bohat sakht tha.
+  const tokens=q.split(/\s+/).filter(Boolean);
+  const filtered=q?scoped.filter(c=>{ const n=c.name.toLowerCase();
+    return n.includes(q)||tokens.every(t=>n.includes(t)); }):scoped;
   return NextResponse.json({categories:filtered.slice(offset,offset+limit),
     total:filtered.length,allCategories:total,deep:!!deep,syncing:!!syncing,topCategories:topTotal||0,
     connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:0,autoSyncSeconds:3600},{headers:{"Cache-Control":"no-store"}});

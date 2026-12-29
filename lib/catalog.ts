@@ -267,8 +267,9 @@ async function fetchAliExpressPage(q:string,page:number,size:number,sort="",fall
   lastStatus={supplier:"aliexpress",connected:true,products:products.length,priced:products.length,remoteTotal:total,
     detail:`AliExpress live page ${page} "${keyword}" — ${products.length} products, total ${total??"?"}${debug}`};
   const data:RemotePage={products,total,status:lastStatus};
-  // Total hai lekin products 0 — khaali page cache na karo, agli request retry kare.
-  if(products.length||!total){
+  // Khaali page kabhi cache nahi — warna ek dafa ka khaali jawab
+  // (supplier hiccup / ghalat spelling) ghanton search ko khaali rakhta hai.
+  if(products.length){
     if(pageCache.size>=PAGE_CACHE_MAX) pageCache.delete(pageCache.keys().next().value as string);
     pageCache.set(key,{at:Date.now(),data});
   }
@@ -412,6 +413,42 @@ export async function getLiveCatalog(force=false):Promise<LiveCatalog>{
     profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
 }
 
+
+// --- Search query samajhna: spelling theek, fazool words hatao ---
+// Boss ki misaal: "odies" likha to hoodies milni chahiyein, khaali nahi.
+const SPELL_FIX:Record<string,string>={
+  odies:"hoodies",hoddie:"hoodie",hoodi:"hoodie",shose:"shoes",shooes:"shoes",
+  shooe:"shoe",earbud:"earbuds",earpods:"earbuds",airpods:"earbuds",
+  headfone:"headphones",headfones:"headphones",watche:"watch",watches:"watch",
+  tshirt:"t-shirt",tshirts:"t-shirt",mobail:"mobile",mobil:"mobile",fone:"phone",
+  sunglases:"sunglasses",sunglass:"sunglasses",jens:"jeans",pent:"pants",
+  chargar:"charger",cabel:"cable",blutooth:"bluetooth",wirless:"wireless",
+  smartwatche:"smart watch",smartwatch:"smart watch",bagg:"bag",bages:"bags",
+  dresss:"dress",kurtaas:"kurta",chapal:"sandals",chappal:"sandals",
+  joota:"shoes",jootay:"shoes",ghari:"watch",topi:"cap",aink:"sunglasses",
+};
+const STOP_WORDS=new Set(["the","a","an","for","with","and","or","of","in","on",
+  "best","cheap","buy","online","price","pakistan","sale","new","latest","top"]);
+export function normalizeSearchQuery(q:string):string{
+  return String(q||"").toLowerCase().replace(/[^a-z0-9\s-]/g," ")
+    .split(/\s+/).filter(Boolean)
+    .map(w=>SPELL_FIX[w]||w).join(" ").trim().slice(0,200);
+}
+// Results kam hon to halki koshishein: stopwords hatao, phir words kam
+// karte jao (sab se lambay/maani walay words pehle rakho).
+export function searchVariants(q:string):string[]{
+  const base=normalizeSearchQuery(q); if(!base) return [];
+  const words=base.split(" ");
+  const out:string[]=[]; const seen=new Set([base]);
+  const push=(v:string)=>{ v=v.trim(); if(v&&!seen.has(v)){seen.add(v);out.push(v);} };
+  const noStop=words.filter(w=>!STOP_WORDS.has(w));
+  if(noStop.length&&noStop.length<words.length) push(noStop.join(" "));
+  const core=(noStop.length?noStop:words);
+  for(let n=core.length-1;n>=1;n--) push(core.slice(0,n).join(" "));
+  if(core.length>2) push([...core].sort((a,b)=>b.length-a.length).slice(0,2).join(" "));
+  return out.slice(0,4);
+}
+
 export const DISCOUNT_BANDS=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:30,max:39},{min:40,max:49},{min:50,max:59},{min:60,max:69},{min:70,max:79},{min:80,max:95}] as const;
 export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;maxDiscount?:number;limit?:number;offset?:number}){
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
@@ -426,15 +463,53 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     const cats0=await getAliCategories(0).catch(()=>null);
     catName=cats0?.categories.find(c=>c.id===opts.categoryId)?.name||"";
   }
-  const keyword=[q,catName].filter(Boolean).join(" ").trim();
+  const normQ=normalizeSearchQuery(q);
+  let keyword=[normQ,catName].filter(Boolean).join(" ").trim();
+  // Gehri pagination: supplier ek search ke sirf pehle 240 pages deta hai
+  // (live verify: q=shoes total 38,185 lekin page 241 khaali). 38k par
+  // rukna nahi — offset ko segments mein baanto: har segment 240 pages,
+  // agla segment keyword ke naye rukh (men/women/sport…) ya sort rotation
+  // se catalog ka baaki hissa explore karta hai. Duplicate client par
+  // dedupe hote hain, asal naye products aate rehte hain.
+  const SEGMENT_PAGES=240;
+  const MODIFIERS=["men","women","kids","sport","casual","summer","winter",
+    "fashion","outdoor","travel","home","office","school","party","style",
+    "new","classic","modern","daily","gift","premium","comfort","lightweight","colorful"];
+  const SORT_ROTATION=["trending","price-asc","price-desc","rating"]
+    .filter(x=>x!==sort);
+  const MAX_SEGMENT=MODIFIERS.length+SORT_ROTATION.length; // segment 0 asal
+  const variantFor=(seg:number):{kw:string;sort:string}=>{
+    if(seg<=0) return {kw:keyword,sort};
+    if(seg<=MODIFIERS.length){
+      const m=MODIFIERS[seg-1];
+      return {kw:keyword?`${keyword} ${m}`:m,sort};
+    }
+    return {kw:keyword,sort:SORT_ROTATION[(seg-MODIFIERS.length-1)%SORT_ROTATION.length]||sort};
+  };
+  let effPage=page; // asal global page (segment advance par badal sakta hai)
+  const fetchAt=async(globalPage:number)=>{
+    const seg=Math.floor((globalPage-1)/SEGMENT_PAGES);
+    const pageIn=((globalPage-1)%SEGMENT_PAGES)+1;
+    const v=variantFor(seg);
+    return searchAliExpress(v.kw,pageIn,limit,v.sort,false,opts.categoryId||"");
+  };
   // Sab parallel: products, settings, categories, pinned — koi kisi ka intezar nahi.
   const wantPinned=!q&&!cat&&!opts.categoryId&&offset===0&&!(opts.minDiscount||0)&&!(opts.maxDiscount||0);
-  const [remote,settings,cats,featured]=await Promise.all([
-    searchAliExpress(keyword,page,limit,sort,false,opts.categoryId||""),
+  let [remote,settings,cats,featured]=await Promise.all([
+    fetchAt(page),
     getSettings().catch(()=>null),
     getAliCategories(0).catch(()=>null),
     wantPinned?listFeatured().catch(()=>[]):Promise.resolve([]),
   ]);
+  // Segment khaali nikla (supplier cap / variant mein kuch nahi) to wahin
+  // rukna nahi: aglay segment ke pehle page par khud chale jao.
+  for(let tries=0;!remote.products.length&&tries<6&&effPage>SEGMENT_PAGES;tries++){
+    const seg=Math.floor((effPage-1)/SEGMENT_PAGES);
+    if(seg>=MAX_SEGMENT) break;
+    effPage=(seg+1)*SEGMENT_PAGES+1;
+    const next=await fetchAt(effPage).catch(()=>null);
+    if(next) remote=next;
+  }
   const minRating=Math.min(5,Math.max(0,opts.minRating||0));
   const discountOf=(p:Product)=>p.compareAtCents>p.priceCents&&p.compareAtCents>0
     ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
@@ -443,28 +518,59 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   // Discount range ke ilawa baaki filters — bands ki asal availability
   // isi set se banti hai, taake chip sirf tab dikhe jab us range ka
   // asal product maujood ho (fake band kabhi nahi).
+  // Chhupa filter kabhi nahi: admin automation settings (minRating/maxPrice)
+  // sirf homepage feed par lagti hain. User ne search/category khola hai to
+  // sirf wahi filter lagega jo us ne khud lagaya aur chip mein dikh raha hai.
+  const explicitSearch=!!(q||cat||opts.categoryId);
   const baseFilter=(p:Product)=>
     (!max||p.priceCents<=max*100) &&
     (!(opts.minPrice||0)||p.priceCents>=(opts.minPrice||0)*100) &&
     (!minRating||p.rating>=minRating) &&
-    (!settings?.minRating||p.rating>=settings.minRating) &&
-    (!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents);
+    (explicitSearch||!settings?.minRating||p.rating>=settings.minRating) &&
+    (explicitSearch||!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents);
   const inRange=(p:Product)=>discountOf(p)>=minDisc&&(!maxDisc||discountOf(p)<=maxDisc);
   // Range filter page ke andar lagta hai: 10-19% walay products discount
   // sort ke pehle pages par nahi hote, is liye matches kam hon to aglay
   // supplier pages scan karo (max 3 extra) warna khaali page aayega.
   let scannedPages=1;
   let pool=remote.products;
-  if((minDisc>1||maxDisc>0)&&pool.filter(p=>baseFilter(p)&&inRange(p)).length<limit){
-    for(let extra=1;extra<=3;extra++){
-      const more=await searchAliExpress(keyword,page+extra,limit,sort,false,opts.categoryId||"")
+  const anyFilter=!!(max||opts.minPrice||minRating||minDisc>1||maxDisc>0);
+  // Filters page ke andar lagte hain: sirf pehle 20 mein se chhantne se
+  // results bohat kam reh jate thay. Matches kam hon to aglay supplier
+  // pages scan karo (max 4 extra) taake page bhar kar mile.
+  const scanMore=async()=>{
+    for(let extra=1;extra<=4;extra++){
+      const more=await fetchAt(effPage+extra)
         .catch(()=>null);
       if(!more||!more.products.length) break;
       scannedPages++;
       const seen=new Set(pool.map(p=>p.id));
       pool=[...pool,...more.products.filter(p=>!seen.has(p.id))];
       if(pool.filter(p=>baseFilter(p)&&inRange(p)).length>=limit) break;
-      if(remote.total!=null&&(page+extra)*limit>=remote.total) break;
+      if(Math.floor((effPage+extra-1)/SEGMENT_PAGES)>MAX_SEGMENT) break;
+    }
+  };
+  if(anyFilter&&pool.filter(p=>baseFilter(p)&&inRange(p)).length<limit)
+    await scanMore();
+  // Results bohat kam / khaali: keyword halka karke dobara koshish
+  // (spelling pehle hi theek ho chuki, ab words kam / category hatao).
+  // User ko searchedFor se saaf pata chalega ke asal mein kya search hua.
+  let searchedFor=keyword;
+  const matchCount=()=>pool.filter(p=>baseFilter(p)&&inRange(p)).length;
+  if(normQ&&((remote.total??0)<10||matchCount()===0)){
+    const tries=[...searchVariants(normQ).map(v=>[v,catName].filter(Boolean).join(" ")),
+      ...(catName?[normQ]:[])];
+    for(const variant of [...new Set(tries)].filter(v=>v&&v!==keyword)){
+      const alt=await searchAliExpress(variant,((effPage-1)%SEGMENT_PAGES)+1,limit,sort,false,opts.categoryId||"")
+        .catch(()=>null);
+      if(!alt||!alt.products.length) continue;
+      const altMatches=alt.products.filter(p=>baseFilter(p)&&inRange(p)).length;
+      if(altMatches>matchCount()||((alt.total??0)>(remote.total??0)&&matchCount()===0)){
+        remote=alt; pool=alt.products; scannedPages=1; keyword=variant;
+        searchedFor=variant;
+        if(anyFilter&&matchCount()<limit) await scanMore();
+        break;
+      }
     }
   }
   const bandCounts=new Map<string,number>();
@@ -494,15 +600,26 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   if(sort==="price-asc")products=[...products].sort((a,b)=>a.priceCents-b.priceCents);
   if(sort==="deals"||sort==="discount")products=[...products].sort((a,b)=>discountOf(b)-discountOf(a)||a.priceCents-b.priceCents);
   if(sort==="price-desc")products=[...products].sort((a,b)=>b.priceCents-a.priceCents);
-  if(sort==="rating"||sort==="trending")products=[...products].sort((a,b)=>b.rating-a.rating);
+  if(sort==="rating")products=[...products].sort((a,b)=>b.rating-a.rating);
+  if(sort==="trending")products=[...products].sort((a,b)=>(b.soldCount||0)-(a.soldCount||0));
   if(sort==="new")products=[...products].sort((a,b)=>
     (b.externalId||"").length-(a.externalId||"").length ||
     (b.externalId||"").localeCompare(a.externalId||""));
   const total=remote.total??products.length;
   const topCats=cats?.categories.filter(c=>c.parentId==="0"||c.parentId==="").slice(0,20).map(c=>c.name);
-  return { products, total, localTotal:0, remoteTotal:remote.total??0, limit, offset, page,
-    nextOffset:offset+scannedPages*limit, discountBands,
-    hasMore:remote.total!=null?(page+scannedPages-1)*limit<remote.total:products.length>=limit,
+  const consumed=(effPage+scannedPages-1)*limit;
+  const segNow=Math.floor((effPage-1)/SEGMENT_PAGES);
+  return { products, total, searchedFor, originalQuery:q, localTotal:0, remoteTotal:remote.total??0, limit, offset, page:effPage,
+    nextOffset:consumed, discountBands,
+    // Load tab tak chale jab tak asal products/segments baaki hain —
+    // supplier total (38k) par rukna nahi, catalog explore hota rahe.
+    hasMore:products.length>0&&segNow<=MAX_SEGMENT&&(
+      !explicitSearch?segNow<MAX_SEGMENT
+      :remote.total==null?true
+      :consumed<remote.total||
+        // Supplier cap (240 pages) se bara total ho to segments se
+        // baaki catalog bhi load ho, total jitna scroll chale.
+        (remote.total>SEGMENT_PAGES*limit&&segNow<MAX_SEGMENT)),
     categories:topCats?.length?topCats:ALI_CATEGORIES, allCategories:cats?.total||0,
     categoriesDeep:!!cats?.deep, categoriesSyncing:!!cats?.syncing,
     // Live catalog access hai, stored products 0 — 111M storage sync nahi.

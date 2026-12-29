@@ -33,10 +33,12 @@ function DealsInner(){
  const [q,setQ]=useState(""); const [input,setInput]=useState("");
  const [coupons,setCoupons]=useState<any[]>([]); const [collected,setCollected]=useState("");
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
+ const [searchedFor,setSearchedFor]=useState("");
  const [loadingMore,setLoadingMore]=useState(false); const [err,setErr]=useState(false);
  const [countdown,setCountdown]=useState("");
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
+ const seenRef=useRef(new Set<string>()); const emptyStreakRef=useRef(0);
  const sentinelRef=useRef<HTMLDivElement>(null);
 
  useEffect(()=>{ const upd=()=>{ const now=new Date(); const end=new Date(now);
@@ -67,10 +69,14 @@ function DealsInner(){
    if(!r.ok) throw new Error("load");
    const d=await r.json();
    if(keyRef.current!==key) return;
+   if(!append) setSearchedFor(d.searchedFor||"");
    const incoming=uniqProducts((d.products||[])
      .filter((p:any)=>p.compareAtCents>p.priceCents));
+   if(!append){ seenRef.current=new Set(); emptyStreakRef.current=0; }
+   const fresh=incoming.filter((x:any)=>!seenRef.current.has(x.id));
+   fresh.forEach((x:any)=>seenRef.current.add(x.id));
    setProducts(prev=>append
-     ?uniqProducts([...prev,...incoming]):incoming);
+     ?uniqProducts([...prev,...fresh]):fresh);
    setAvail(prev=>{
     const seen=new Map<string,Band>();
     [...prev,...(d.discountBands||[]),...bandsFrom(incoming)]
@@ -83,6 +89,12 @@ function DealsInner(){
      .filter((c:string)=>c&&c!=="Museshop")])].sort());
    offsetRef.current=d.nextOffset??((append?offsetRef.current:0)+PAGE);
    hasMoreRef.current=!!d.hasMore;
+   if(append&&fresh.length===0&&d.hasMore&&emptyStreakRef.current<8){
+    emptyStreakRef.current++;
+    busyRef.current=false; setLoadingMore(false);
+    return load(true);
+   }
+   if(fresh.length) emptyStreakRef.current=0;
   }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[band,sort,cat,q,PAGE]); // eslint-disable-line
@@ -186,6 +198,9 @@ function DealsInner(){
      className={chip(sort===v)}>{label}</button>)}
   </div>
 
+  {q&&searchedFor&&searchedFor.toLowerCase()!==q.toLowerCase()&&products.length>0&&
+   <p className="mt-3 text-sm font-semibold text-zinc-500">
+    Showing deals for <b className="text-zinc-800">“{searchedFor}”</b> instead of “{q}”.</p>}
   <section className="mt-4">
    {loading&&products.length===0?<ProductGridSkeleton count={dataSaver?4:8}/>
    :err?<div className="py-16 text-center">

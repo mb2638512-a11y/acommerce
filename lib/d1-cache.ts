@@ -6,6 +6,7 @@
 // kabhi nahi aate. D1 fail ho to seedha producer (supplier) fallback.
 // Qeemat cache mein purani ho sakti hai; order par server live verify karta hai.
 import { getD1Raw } from "./orders";
+import { countryFromRequest } from "./countries";
 
 type Produced = { body: unknown; status?: number; cacheable?: boolean };
 
@@ -54,11 +55,9 @@ const DEFAULTS: Record<string, string> = {
 export function cacheKey(req: Request): string {
   const u = new URL(req.url);
   // Mulk cache key ka hissa hai: ek mulk ki qeemat/offer doosre mulk ko
-  // kabhi nahi milegi. Param na ho to selector ki cookie, warna PK.
-  if (!u.searchParams.get("country")) {
-    const m = (req.headers.get("cookie") || "").match(/(?:^|;\s*)ms_country=([A-Za-z]{2})/);
-    if (m) u.searchParams.set("country", m[1].toUpperCase());
-  }
+  // kabhi nahi milegi. Mulk backend cf-ipcountry se khud pehchanta hai
+  // (countryFromRequest), is liye key hamesha asal mulk ki banti hai.
+  u.searchParams.set("country", countryFromRequest(req));
   const params = [...u.searchParams.entries()]
     .filter(([k, v]) => v !== "" && DEFAULTS[k] !== v)
     .sort(([a], [b]) => a.localeCompare(b));

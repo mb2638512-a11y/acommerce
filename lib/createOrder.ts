@@ -5,8 +5,10 @@ import { listCoupons } from "./settings";
 import { getLiveProduct } from "./catalog";
 
 // Order creation shared: /api/orders (bank) aur /api/checkout/stripe (card)
-// dono yahi use karte hain — price hamesha live catalog se verify, 25% markup
-// catalog pricer mein already hai, delivery charge customer se nahi.
+// dono yahi use karte hain — price hamesha live catalog se verify,
+// net-margin pricing model catalog pricer mein hai, delivery charge
+// customer se nahi. Cost/freight/fee/munafa snapshot admin ke liye save
+// hota hai, customer ko sirf qeemat jati hai (publicOrder).
 export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | "twocheckout"):
   Promise<{ order?: Order; error?: string; status?: number }> {
   const name = cleanText(b?.name, 120), phone = cleanText(b?.phone, 40),
@@ -23,7 +25,7 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
   if (city.length < 2) return { error: "Please enter your city", status: 400 };
   const items = [];
   for (const i of rawItems) {
-    const { product: p } = await getLiveProduct(String(i?.id || "").slice(0, 120));
+    const { product: p } = await getLiveProduct(String(i?.id || "").slice(0, 120), country);
     if (!p) continue;
     const qty = Math.min(99, Math.max(1, Number(i?.qty) | 0 || 1));
     const variant = i?.skuId && p.variants
@@ -31,7 +33,14 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
     items.push({ id: p.id, name: variant?.label && variant.label !== "Standard"
         ? `${p.name} (${variant.label})` : p.name, qty,
       priceCents: variant?.priceCents || p.priceCents,
-      costCents: variant?.costCents || p.costCents, source: p.source,
+      costCents: variant?.costCents || p.costCents,
+      freightCents: variant?.freightCents ?? p.freightCents,
+      freightEstimated: variant?.freightEstimated ?? p.freightEstimated,
+      feeCents: variant?.feeCents ?? p.feeCents,
+      profitCents: variant?.profitCents ?? p.profitCents,
+      marginPercent: variant?.marginPercent ?? p.marginPercent,
+      originalCostCents: variant?.originalCostCents ?? p.originalCostCents,
+      source: p.source,
       externalId: p.externalId,
       skuId: variant?.skuId || p.skuId, skuAttr: variant?.skuAttr || p.skuAttr });
   }
@@ -46,6 +55,7 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
     items, totalCents: total, payment, status: "pending",
     name, phone, address, city, country,
     coupon: coupon?.code, note: cleanText(b?.note,300)||undefined, createdAt: new Date().toISOString(),
+    freightCents: items.reduce((s, i) => s + (i.freightCents || 0) * i.qty, 0),
     adminNote: "NEW ORDER — needs review",
   };
   await saveOrder(order);

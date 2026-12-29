@@ -1,16 +1,18 @@
 import { readDB, writeDB } from "./db";
 import { getD1 } from "./orders";
+import { DEFAULT_PRICING, type PricingSettings } from "./pricing";
 
 // Automation settings + featured (pinned) products — D1 primary,
 // local dev mein file fallback (data/db.json ke settings/featured fields).
-export type StoreSettings = {
-  markupPercent: number;          // default 25 (Boss ka rule)
+export type StoreSettings = PricingSettings & {
+  markupPercent: number;          // legacy (flat markup khatam, sirf purani compatibility)
   autoPlaceSupplierOrder: boolean; // payment confirm par supplier order auto
   autoTrackingSync: boolean;       // customer tracking page par fresh sync
   minRating: number;               // 0 = off
   maxPriceCents: number;           // 0 = off (sell price cap)
 };
 export const DEFAULT_SETTINGS: StoreSettings = {
+  ...DEFAULT_PRICING,
   markupPercent: 25, autoPlaceSupplierOrder: true, autoTrackingSync: true,
   minRating: 0, maxPriceCents: 0,
 };
@@ -20,7 +22,16 @@ export type FeaturedProduct = {
   pinnedAt: string;
 };
 
+const pct = (v: any, d: number, max = 90) =>
+  Math.min(max, Math.max(0, Number.isFinite(Number(v)) && v != null ? Number(v) : d));
 const clampSettings = (s: any): StoreSettings => ({
+  marginLowPercent: pct(s?.marginLowPercent, DEFAULT_PRICING.marginLowPercent),
+  marginMidPercent: pct(s?.marginMidPercent, DEFAULT_PRICING.marginMidPercent),
+  marginHighPercent: pct(s?.marginHighPercent, DEFAULT_PRICING.marginHighPercent),
+  paymentFeePercent: pct(s?.paymentFeePercent, DEFAULT_PRICING.paymentFeePercent, 30),
+  freightBufferPercent: pct(s?.freightBufferPercent, DEFAULT_PRICING.freightBufferPercent, 200),
+  freightMinCents: Math.min(100000, Math.max(0, Math.round(Number(s?.freightMinCents ?? DEFAULT_PRICING.freightMinCents) || 0))),
+  freightMaxCents: Math.min(1000000, Math.max(0, Math.round(Number(s?.freightMaxCents ?? DEFAULT_PRICING.freightMaxCents) || 0))),
   markupPercent: Math.min(500, Math.max(0, Number(s?.markupPercent ?? 25) || 0)),
   autoPlaceSupplierOrder: s?.autoPlaceSupplierOrder !== false,
   autoTrackingSync: s?.autoTrackingSync !== false,

@@ -1,5 +1,5 @@
-"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { COUNTRY_INFO } from "@/lib/countries"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
-export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved,country="PK",setCountry,countryName="Pakistan",currency="PKR",fmt=(c:number)=>"$"+(c/100).toFixed(2)}=s;
+"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
+export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved,countryName="Pakistan",fmt=(c:number)=>"$"+(c/100).toFixed(2)}=s;
  return <><header className="sticky top-0 z-40 glass border-b border-violet-100"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
  <Link href="/" className="text-xl font-black tracking-tight"><span className="grad-text">Muse</span>shop</Link>
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
@@ -11,12 +11,6 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
  <Link href="/compare" className="hover:text-violet-700">Compare</Link>
  </nav>
  <nav className="ml-auto flex items-center gap-1 text-sm">
- <label className="sr-only" htmlFor="ms-country">Delivery country</label>
- <select id="ms-country" aria-label="Delivery country" value={country}
-  onChange={e=>setCountry?.(e.target.value)}
-  className="h-9 max-w-[7.5rem] rounded-full border border-violet-100 bg-transparent px-2 text-xs font-bold">
-  {COUNTRY_INFO.map(c=><option key={c.code} value={c.code}>{c.code} · {c.currency}</option>)}
- </select>
  <ThemeToggle/>
  <Link href="/track" className="p-2 rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
  <Link href="/wishlist" className="relative p-2 rounded-full hover:bg-violet-50" aria-label="Wishlist"><Heart size={20}/>{wish.length>0&&<span className="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{wish.length}</span>}</Link>

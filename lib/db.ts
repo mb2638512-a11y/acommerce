@@ -3,8 +3,9 @@ const DB = path.join(process.cwd(), "data", "db.json");
 const KEYS = path.join(process.cwd(), "data", "supplier-keys.json");
 // Product type is the live API shape. Products themselves are NEVER stored
 // here — they come from supplier/catalog APIs on every sync (lib/catalog.ts).
-export type Product = { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; images?:string[]; rating:number; soldCount?:number; deliveryDays?:string; skuId?:string; skuAttr?:string; variants?:{skuId?:string;skuAttr:string;label:string;priceCents:number;costCents:number;stock:number;imageUrl?:string}[]; specs?:{name:string;value:string}[]; brand?:string; videoUrl?:string; source:string; externalId?:string; active:boolean };
-export type OrderItem = {id:string;name:string;qty:number;priceCents:number;costCents?:number;source?:string;externalId?:string;skuId?:string;skuAttr?:string};
+export type PriceSnapshot = { freightCents?:number; freightEstimated?:boolean; feeCents?:number; profitCents?:number; marginPercent?:number; originalCostCents?:number };
+export type Product = PriceSnapshot & { id:string; name:string; description:string; category:string; priceCents:number; compareAtCents:number; costCents:number; stock:number; sku:string; imageUrl:string; images?:string[]; rating:number; soldCount?:number; deliveryDays?:string; skuId?:string; skuAttr?:string; variants?:(PriceSnapshot & {skuId?:string;skuAttr:string;label:string;priceCents:number;costCents:number;stock:number;imageUrl?:string})[]; specs?:{name:string;value:string}[]; brand?:string; videoUrl?:string; source:string; externalId?:string; active:boolean };
+export type OrderItem = PriceSnapshot & {id:string;name:string;qty:number;priceCents:number;costCents?:number;source?:string;externalId?:string;skuId?:string;skuAttr?:string};
 export type Order = { id:string; items:OrderItem[]; totalCents:number; payment:"card"|"bank"|"cod"|"paypal"|"twocheckout"; status:string; name:string; phone:string; address:string; city:string; country?:string; coupon?:string; note?:string; supplierOrderId?:string; trackingNumber?:string; trackingStatus?:string; freightCents?:number; paidAt?:string; adminNote?:string; supplierPaidAt?:string; createdAt:string };
 // Storage mein sirf zaroori data: orders, coupons, reviews, subscribers,
 // chhoti sync history aur profit setting. No products, no categories.
@@ -37,8 +38,14 @@ function writePrivate(file:string, data:unknown){
   try { fs.chmodSync(file, 0o600); } catch {}
 }
 export function writeDB(db:DBShape){ try{ writePrivate(DB, clean(db)); }catch{ /* Cloudflare Workers: no persistent fs — orders/settings need D1/KV; never crash checkout */ } }
-export function publicProduct(p:Product){ const {costCents,externalId,source,variants,...rest}=p;
-  return {...rest, ...(variants?{variants:variants.map(({costCents:_c,...v})=>v)}:{})}; }
+// Customer ko sirf qeemat: cost/freight/fee/munafa/original-cost internal
+// hain, public jawab se hamesha strip (variants se bhi).
+export function publicProduct(p:Product){
+  const {costCents,externalId,source,variants,freightCents,freightEstimated,
+    feeCents,profitCents,marginPercent,originalCostCents,...rest}=p;
+  return {...rest, ...(variants?{variants:variants.map(
+    ({costCents:_c,freightCents:_f,freightEstimated:_fe,feeCents:_fee,
+      profitCents:_pr,marginPercent:_m,originalCostCents:_o,...v})=>v)}:{})}; }
 export type SupplierKeys = Record<string,{apiKey?:string;appKey?:string;appSecret?:string;accessToken?:string;refreshToken?:string;trackingId?:string;markupPercent?:number;autoPush?:boolean}>;
 export function readKeys(): SupplierKeys {
   let file:SupplierKeys={};

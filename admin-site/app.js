@@ -59,7 +59,13 @@ function render() {
     `<div class="stat"><b>${esc(value ?? 0)}</b><span>${esc(label)}</span></div>`).join("");
 
   const s = data.settings || {};
-  $("set-markup").value = s.markupPercent ?? 25;
+  $("set-margin-low").value = s.marginLowPercent ?? 25;
+  $("set-margin-mid").value = s.marginMidPercent ?? 20;
+  $("set-margin-high").value = s.marginHighPercent ?? 15;
+  $("set-fee").value = s.paymentFeePercent ?? 4;
+  $("set-freight-pct").value = s.freightBufferPercent ?? 12;
+  $("set-freight-min").value = (s.freightMinCents ?? 49) / 100;
+  $("set-freight-max").value = (s.freightMaxCents ?? 999) / 100;
   $("set-rating").value = s.minRating ?? 0;
   $("set-maxprice").value = s.maxPriceCents ? s.maxPriceCents / 100 : 0;
   $("set-auto-place").checked = s.autoPlaceSupplierOrder !== false;
@@ -77,7 +83,7 @@ function productCard(p, pinned) {
     <div class="body">
       <div class="name">${esc(p.name)}</div>
       <div class="muted">${esc(p.category || "")} · ★ ${esc(p.rating || "-")}${p.soldCount ? " · " + esc(p.soldCount) + " sold" : ""}</div>
-      <div>Cost ${money(p.costCents)} · Sell <b>${money(p.priceCents ?? Math.round((p.costCents || 0) * 1.25))}</b></div>
+      <div>Cost ${money(p.costCents)} · Freight ${money(p.freightCents || 0)}${p.freightEstimated ? " est" : ""} · Fee ${money(p.feeCents || 0)} · Sell <b>${money(p.priceCents)}</b> · Profit <b>${money(p.profitCents ?? 0)}</b>${p.marginPercent != null ? " (" + esc(p.marginPercent) + "%)" : ""}</div>
       ${pinned
         ? `<button class="small ghost" data-unpin="${esc(p.id)}">Unpin</button>`
         : `<button class="small" data-pin="${esc(p.id)}">Pin to homepage</button>`}
@@ -107,7 +113,7 @@ function badges(o) {
 }
 function orderCard(o) {
   const items = (o.items || []).map((i) =>
-    `<div>${esc(i.qty)} × ${esc(i.name || i.productId || i.id || "Item")} — sell ${money(i.priceCents)} · cost ${money(i.costCents)}</div>`).join("");
+    `<div>${esc(i.qty)} × ${esc(i.name || i.productId || i.id || "Item")} — sell ${money(i.priceCents)} · cost ${money(i.costCents)}${i.freightCents != null ? " · freight " + money(i.freightCents) + (i.freightEstimated ? " est" : "") : ""}${i.feeCents != null ? " · fee " + money(i.feeCents) : ""}${i.profitCents != null ? " · profit " + money(i.profitCents) : ""}</div>`).join("");
   return `<div class="card">
     <div class="order-head" data-toggle="${esc(o.id)}">
       <div class="grow"><b>${esc(o.id)}</b><br><span class="muted">${esc(new Date(o.createdAt).toLocaleString())} · ${esc(o.name)} · ${esc(o.country || "")}</span></div>
@@ -193,7 +199,13 @@ $("settings-form").addEventListener("submit", (e) => {
   e.preventDefault();
   act(() => post({
     action: "saveSettings",
-    markupPercent: Number($("set-markup").value),
+    marginLowPercent: Number($("set-margin-low").value),
+    marginMidPercent: Number($("set-margin-mid").value),
+    marginHighPercent: Number($("set-margin-high").value),
+    paymentFeePercent: Number($("set-fee").value),
+    freightBufferPercent: Number($("set-freight-pct").value),
+    freightMinCents: Math.round(Number($("set-freight-min").value) * 100),
+    freightMaxCents: Math.round(Number($("set-freight-max").value) * 100),
     minRating: Number($("set-rating").value),
     maxPriceCents: Math.round(Number($("set-maxprice").value) * 100),
     autoPlaceSupplierOrder: $("set-auto-place").checked,

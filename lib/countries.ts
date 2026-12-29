@@ -1,5 +1,5 @@
 // Museshop supported delivery countries + unki asal currency.
-// Sirf yahi mulk selector/checkout/delivery mein hain — jo mulk yahan nahi,
+// Sirf yahi mulk auto-detect/checkout address/delivery mein hain — jo mulk yahan nahi,
 // wahan delivery ka waada nahi kiya jata (fake worldwide nahi).
 // Qeemat ka base USD hai (checkout USD), display mulk ki currency mein
 // asal exchange rate se hota hai (lib/fx.ts).
@@ -70,10 +70,15 @@ export function countryInfo(code?: string | null): CountryInfo {
 export function isSupportedCountry(code?: string | null): boolean {
   return BY_CODE.has(String(code || "").toUpperCase());
 }
-// Request se mulk: ?country= pehle, phir ms_country cookie, phir default.
-// Selector cookie set karta hai taake har page/API ek hi mulk dekhe.
+// Request se mulk backend khud pehchanta hai: Cloudflare cf-ipcountry
+// (visitor ka asal mulk) sab se pehle — user select nahi karta, koi
+// option nahi. cf header na ho (local dev / cron warm) tab hi ?country=
+// ya purani cookie fallback hai. Supported list se bahar ka mulk ho to
+// default — fake delivery waada nahi.
 export function countryFromRequest(req: Request): string {
   try {
+    const detected = req.headers.get("cf-ipcountry") || "";
+    if (isSupportedCountry(detected)) return detected.toUpperCase();
     const u = new URL(req.url);
     const q = u.searchParams.get("country");
     if (isSupportedCountry(q)) return String(q).toUpperCase();

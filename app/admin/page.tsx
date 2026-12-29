@@ -107,10 +107,24 @@ export default function Admin() {
           Auto tracking sync
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={!!settings.autoTrackingSync}
             onChange={e => setSettings({ ...settings, autoTrackingSync: e.target.checked })} /></label>
-        <label className="border rounded-2xl p-4 font-semibold">Markup %
-          <input type="number" min={0} max={500} value={settings.markupPercent}
-            onChange={e => setSettings({ ...settings, markupPercent: +e.target.value })}
-            className="mt-2 w-full h-10 rounded-xl border px-3" /></label>
+        {[["marginLowPercent", "Net margin % — cost under $5"],
+          ["marginMidPercent", "Net margin % — cost $5–20"],
+          ["marginHighPercent", "Net margin % — cost $20+"],
+          ["paymentFeePercent", "Payment fee buffer %"],
+          ["freightBufferPercent", "Freight buffer % of cost (estimate)"]]
+          .map(([k, label]) => <label key={k} className="border rounded-2xl p-4 font-semibold">{label}
+            <input type="number" min={0} max={90} step={0.5} value={settings[k] ?? ""}
+              onChange={e => setSettings({ ...settings, [k]: +e.target.value })}
+              className="mt-2 w-full h-10 rounded-xl border px-3" /></label>)}
+        <label className="border rounded-2xl p-4 font-semibold">Freight estimate min $ / max $ (0 max = no cap)
+          <span className="mt-2 flex gap-2">
+            <input type="number" min={0} step={0.01} value={(settings.freightMinCents ?? 49) / 100}
+              onChange={e => setSettings({ ...settings, freightMinCents: Math.round(+e.target.value * 100) })}
+              className="w-full h-10 rounded-xl border px-3" />
+            <input type="number" min={0} step={0.01} value={(settings.freightMaxCents ?? 999) / 100}
+              onChange={e => setSettings({ ...settings, freightMaxCents: Math.round(+e.target.value * 100) })}
+              className="w-full h-10 rounded-xl border px-3" /></span></label>
+        <p className="text-xs text-zinc-500 sm:col-span-2">Price = (supplier cost + freight) ÷ (1 − margin − fee), capped at the supplier original price, rounded to .49/.99. Customer sees only the price.</p>
         <label className="border rounded-2xl p-4 font-semibold">Minimum rating filter (0 = off)
           <input type="number" min={0} max={5} step={0.1} value={settings.minRating}
             onChange={e => setSettings({ ...settings, minRating: +e.target.value })}
@@ -158,17 +172,20 @@ export default function Admin() {
           <li key={f.id} className="flex items-center gap-2 border rounded-xl px-3 py-2">
             {f.imageUrl && <img src={f.imageUrl} alt="" className="h-8 w-8 rounded-lg object-cover" />}
             <span className="flex-1 truncate font-semibold">{f.name}</span>
-            <span className="text-zinc-500">{money(Math.round(f.costCents * (1 + (settings?.markupPercent ?? 25) / 100)))}</span>
+            <span className="text-zinc-500">cost {money(f.costCents)}</span>
             <Button size="sm" variant="outline" onClick={() => act("unpin", () => call({ action: "unpinProduct", id: f.id }))}>Unpin</Button>
           </li>)}</ul></div>}
       {shownProducts.length > 0 && <div className="mt-4 overflow-x-auto">
         <table className="w-full text-sm"><thead><tr className="text-left text-zinc-500">
-          <th className="py-2">Product</th><th>Category</th><th>Cost</th><th>Sell</th><th>Rating</th><th>Sold</th><th></th></tr></thead>
+          <th className="py-2">Product</th><th>Category</th><th>Cost</th><th>Freight</th><th>Fee</th><th>Sell</th><th>Net profit</th><th>Rating</th><th>Sold</th><th></th></tr></thead>
           <tbody>{shownProducts.map((p: any) => <tr key={p.id} className="border-t">
             <td className="py-2 font-semibold"><div className="flex items-center gap-2">
               {p.imageUrl && <img src={p.imageUrl} alt="" className="h-9 w-9 rounded-lg object-cover" />}
               <span className="max-w-72 truncate">{p.name}</span></div></td>
-            <td>{p.category}</td><td>{money(p.costCents)}</td><td className="font-bold">{money(p.priceCents)}</td>
+            <td>{p.category}</td><td>{money(p.costCents)}</td>
+            <td>{money(p.freightCents || 0)}{p.freightEstimated ? " est" : ""}</td>
+            <td>{money(p.feeCents || 0)}</td><td className="font-bold">{money(p.priceCents)}</td>
+            <td className="font-bold text-emerald-700">{money(p.profitCents ?? (p.priceCents - p.costCents))}{p.marginPercent != null ? ` (${p.marginPercent}%)` : ""}</td>
             <td>★ {Number(p.rating || 0).toFixed(1)}</td><td>{p.soldCount ?? "—"}</td>
             <td>{featuredIds.has(p.id)
               ? <Button size="sm" variant="outline" onClick={() => act("unpin", () => call({ action: "unpinProduct", id: p.id }))}>📌 Pinned</Button>
@@ -229,7 +246,10 @@ export default function Admin() {
                 <div className="grid md:grid-cols-2 gap-4 text-sm">
                   <div><p className="font-black">Items</p>
                     <ul className="mt-1 space-y-1">{o.items.map((i: any, ix: number) =>
-                      <li key={ix}>{i.name} ×{i.qty} — sell {money(i.priceCents)} · cost {money(i.costCents || 0)}</li>)}</ul>
+                      <li key={ix}>{i.name} ×{i.qty} — sell {money(i.priceCents)} · cost {money(i.costCents || 0)}
+                        {i.freightCents != null ? ` · freight ${money(i.freightCents)}${i.freightEstimated ? " est" : ""}` : ""}
+                        {i.feeCents != null ? ` · fee ${money(i.feeCents)}` : ""}
+                        {i.profitCents != null ? ` · profit ${money(i.profitCents)}` : ""}</li>)}</ul>
                     <p className="mt-2 text-zinc-600">Supplier cost total: <b>{money(supplierCostOf(o))}</b>
                       {o.freightCents ? ` (incl. freight ${money(o.freightCents)})` : ""}</p></div>
                   <div><p className="font-black">Customer & delivery</p>

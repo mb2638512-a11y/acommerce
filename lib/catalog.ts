@@ -5,6 +5,7 @@ import { getSettings, listFeatured } from "./settings";
 import { getD1Raw } from "./orders";
 import { countryInfo } from "./countries";
 import { fxRate } from "./fx";
+import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
 
 // Mulk/currency context: supplier ko countryCode + currency jata hai taake
 // offer/qeemat us mulk ke hisaab se aaye. Qeemat ka base hamesha USD cents
@@ -40,7 +41,8 @@ const rowCurrencyOf = (p: any) => pick(p, ["targetSalePriceCurrency","target_sal
 // LIVE CATALOG ACCESS, STORED PRODUCTS = 0: 111M+ catalog storage/RAM mein
 // sync NAHI hota (na mumkin hai, na zaroorat) — search/feed page par
 // server-side live AliExpress API se sirf wahi page (max 50) aata hai,
-// Boss ka 25% munafa lag kar. Sirf recent pages ka chhota RAM cache hai.
+// Net-margin pricing model lag kar (lib/pricing.ts). Sirf recent pages ka
+// chhota RAM cache hai.
 // Categories albata gehra sync hoti hain (top + subcategories, neeche dekho)
 // kyunke unki tadaad hazaron mein hai, karoron mein nahi.
 // Keys Boss Cloudflare secrets/Admin mein paste karega — chat/GitHub kabhi nahi.
@@ -91,16 +93,21 @@ async function getJSON(url:string, tries=2, timeoutMs=8000){
   return {ok:false,status:0,data:null};
 }
 
-let currentMarkup=25; // admin settings se refresh hota hai (default Boss ka 25%)
-async function refreshMarkup(){ try{ currentMarkup=(await getSettings()).markupPercent; }catch{} return currentMarkup; }
+// Pricing model settings (admin se badal sakti hain): margin tiers,
+// payment fee buffer, freight buffer. Har fetch se pehle refresh.
+let currentPricing:PricingSettings={...DEFAULT_PRICING};
+async function refreshMarkup(){ try{ currentPricing=await getSettings(); }catch{} return currentPricing; }
 function pricer(){
-  const markup=currentMarkup;
-  return (costCents:number,originalCostCents=0)=>{ const priceCents=costCents>0?Math.round(costCents*(1+markup/100)):0;
-    // Discount sirf asal: supplier original price sale price se zyada ho tabhi
-    // compare-at banta hai, warna koi discount nahi dikhta (fake % kabhi nahi).
-    const compareAtCents=originalCostCents>costCents&&costCents>0
-      ?Math.round(originalCostCents*(1+markup/100)):priceCents;
-    return { costCents, priceCents, compareAtCents }; };
+  const settings=currentPricing;
+  return (costCents:number,originalCostCents=0,
+    opts:{category?:string;freightCents?:number|null}={})=>{
+    const b=priceProduct(costCents,originalCostCents,{...opts,settings});
+    return { costCents:b.costCents, priceCents:b.priceCents,
+      compareAtCents:b.compareAtCents, originalCostCents:b.originalCostCents,
+      freightCents:b.freightCents, freightEstimated:b.freightEstimated,
+      feeCents:b.feeCents, profitCents:b.profitCents,
+      marginPercent:b.marginPercent };
+  };
 }
 const moneyCents=(v:any):number=>{
   // Price kabhi number, kabhi "US $1.23", kabhi range "1.00 - 2.00",
@@ -125,7 +132,17 @@ const HARAM_TERMS = [
 ];
 const haramRe = new RegExp(`\\b(${HARAM_TERMS.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")})\\b`,"i");
 export function isHaramText(text:string){ return haramRe.test(String(text||"")); }
-function aliRow(raw:any, category="Museshop", ctx?:LocaleCtx):Product{
+// Row mein asal shipping/freight fee ho to wahi (0 = supplier free
+// shipping); field hi na ho to null — pricing estimate lagayega.
+function rowFreightCents(p:any,rowCur:any,ctx?:LocaleCtx):number|null{
+  const v=pick(p,["shippingFee","shipping_fee","freightFee","freight_fee",
+    "freight","shippingCost","shipping_cost","deliveryFee","delivery_fee",
+    "logisticsFee","logistics_fee"]);
+  if(v===undefined) return null;
+  if(typeof v==="string"&&/free/i.test(v)) return 0;
+  return toUsdCents(moneyCents(v),rowCur,ctx);
+}
+function aliRow(raw:any, category="Museshop", ctx?:LocaleCtx, freightOverride?:number|null):Product{
   const price=pricer();
   // Row kabhi {item:{...}} / {product:{...}} mein lapeta aata hai.
   const p=(raw&&(raw.item||raw.product||raw.data)&&typeof (raw.item||raw.product||raw.data)==="object"
@@ -179,7 +196,8 @@ function aliRow(raw:any, category="Museshop", ctx?:LocaleCtx):Product{
     // Public label par supplier ka naam kabhi nahi.
     category:/aliexpress/i.test(rawCategory)?"Museshop":rawCategory,
     ...price(costCents,toUsdCents(moneyCents(pick(p,["targetOriginalPrice","target_original_price",
-      "originalPrice","original_price","maxPrice","max_price"])),rowCur,ctx)), stock:99, sku:`MS-${id}`,
+      "originalPrice","original_price","maxPrice","max_price"])),rowCur,ctx),
+      {category:rawCategory,freightCents:freightOverride!==undefined?freightOverride:rowFreightCents(p,rowCur,ctx)}), stock:99, sku:`MS-${id}`,
     imageUrl, rating:Math.round(rating*10)/10, ...(brandRaw&&!/aliexpress/i.test(brandRaw)&&!/^(none|no brand|unbranded|other)$/i.test(brandRaw)?{brand:brandRaw}:{}),
     ...(sold>0?{soldCount:sold}:{}),
     source:"aliexpress", externalId:id, active:true };
@@ -900,7 +918,7 @@ export async function getLiveCatalog(force=false,country="PK"):Promise<LiveCatal
   if(force) clearCatalogCache();
   const first=await searchAliExpress("",1,50,"",false,"",country);
   return { products:first.products, sources:[first.status], syncedAt:lastSyncedAt||new Date().toISOString(),
-    profitPercent:currentMarkup, fromCache:false, remoteTotal:first.total };
+    profitPercent:currentPricing.marginMidPercent, fromCache:false, remoteTotal:first.total };
 }
 
 
@@ -1085,7 +1103,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
       const pinned:Product[]=featured.filter(f=>f.costCents>0&&!isHaramText(`${f.name} ${f.category}`))
         .map(f=>({ id:f.externalId?`ms-${f.externalId}`:f.id, name:f.name, description:f.name,
           category:/aliexpress/i.test(f.category||"")?"Museshop":f.category,
-          ...price(f.costCents), stock:99, sku:`MS-${f.externalId}`, imageUrl:f.imageUrl,
+          ...price(f.costCents,0,{category:f.category}), stock:99, sku:`MS-${f.externalId}`, imageUrl:f.imageUrl,
           rating:f.rating||4.5, soldCount:f.soldCount, source:"aliexpress",
           externalId:f.externalId, active:true }));
       const pinnedIds=new Set(pinned.map(p=>p.id));
@@ -1120,7 +1138,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     // Live catalog access hai, stored products 0 — 111M storage sync nahi.
     catalogMode:"live", storedProducts:0,
     catalogTotal:total, sellable:total, unpriced:0,
-    profitPercent:currentMarkup, syncedAt:lastSyncedAt, autoSync:AUTO_SYNC, fromCache:false,
+    profitPercent:currentPricing.marginMidPercent, syncedAt:lastSyncedAt, autoSync:AUTO_SYNC, fromCache:false,
     sources:[remote.status] as SourceStatus[] };
 }
 
@@ -1219,12 +1237,16 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
   const brandSpec=specs.find(x=>/brand/i.test(x.name))?.value;
   const videoRaw=String(pick(res.ae_multimedia_info_dto||{},
     ["video_url","videoUrl"])||pick(base,["video_url","product_video_url"])||"");
+  const detailFreight=rowFreightCents(logistics,rowCurrencyOf(logistics),ctx)
+    ??rowFreightCents(base,rowCurrencyOf(base),ctx);
   const product:Product={...aliRow({itemId:pick(base,["product_id","productId","item_id"])||pid,
       title,targetSalePrice:costCents/100,
       targetOriginalPrice:best?best._original/100:0,
+
       itemMainPic:images[0]||"",
       score:pick(base,["avg_evaluation_rating","evaluation_rate","rating","score"]),
-      categoryName:pick(base,["category_name","first_level_category_name","categoryName"])}),
+      categoryName:pick(base,["category_name","first_level_category_name","categoryName"])},
+      "Museshop",ctx,detailFreight),
     description:desc||title, images,
     ...(specs.length?{specs}:{}),
     ...(brandSpec&&!/aliexpress/i.test(brandSpec)&&!/^(none|no brand|unbranded|other)$/i.test(brandSpec.trim())?{brand:brandSpec.slice(0,60)}:{}),
@@ -1238,7 +1260,13 @@ export function mapDsProductDetail(root:any,pid:string,ctx?:LocaleCtx):Product|n
     variants:skus.slice(0,24).map((x:any)=>({
       skuId:x.raw.sku_id||x.raw.skuId?String(x.raw.sku_id??x.raw.skuId):undefined,
       skuAttr:x._attr,label:x._label,
-      priceCents:pricer()(x._cents).priceCents,costCents:x._cents,stock:x._stock,
+      ...(()=>{ const b=pricer()(x._cents,x._original,
+        {category:String(pick(base,["category_name","first_level_category_name","categoryName"])||""),
+         freightCents:detailFreight}); return {priceCents:b.priceCents,
+        freightCents:b.freightCents,freightEstimated:b.freightEstimated,
+        feeCents:b.feeCents,profitCents:b.profitCents,
+        marginPercent:b.marginPercent,originalCostCents:b.originalCostCents}; })(),
+      costCents:x._cents,stock:x._stock,
       ...(x._img?{imageUrl:x._img}:{}) }))};
   if(product.stock<=0&&best) product.stock=best._stock||99;
   return product;
@@ -1292,10 +1320,10 @@ export async function getLiveProduct(id:string,country="PK"){
   if(!product||product.priceCents<=0){
     const refreshPrice=(p:Product):Product=>{
       if(p.costCents<=0) return p;
-      const priceCents=pricer()(p.costCents).priceCents;
-      const compareAtCents=p.compareAtCents>p.priceCents&&p.priceCents>0
-        ?Math.round(p.compareAtCents*priceCents/p.priceCents):priceCents;
-      return {...p,priceCents,compareAtCents};
+      const b=pricer()(p.costCents,p.originalCostCents||0,
+        {category:p.category,
+         freightCents:p.freightEstimated?null:(p.freightCents??null)});
+      return {...p,...b};
     };
     let fallback:Product|null=null;
     const indexed=productIndex.get(pid);
@@ -1309,7 +1337,7 @@ export async function getLiveProduct(id:string,country="PK"){
       const f=featured.find((x:any)=>String(x.externalId)===pid&&x.costCents>0);
       if(f) fallback={ id:`ms-${pid}`, name:f.name, description:f.name,
         category:/aliexpress/i.test(f.category||"")?"Museshop":f.category,
-        ...pricer()(f.costCents), stock:99, sku:`MS-${pid}`, imageUrl:f.imageUrl,
+        ...pricer()(f.costCents,0,{category:f.category}), stock:99, sku:`MS-${pid}`, imageUrl:f.imageUrl,
         rating:f.rating||4.5, soldCount:f.soldCount, source:"aliexpress",
         externalId:pid, active:true };
     }

@@ -52,7 +52,7 @@ async function getAdmin(req:Request){
   totalOrders:orders.length, paidOrders:paidOrders.length,
   revenueCents:paidOrders.reduce((sum,o)=>sum+o.totalCents,0),
   supplierCostCents:paidOrders.reduce((sum,o)=>sum+supplierCostOf(o),0),
-  profitCents:paidOrders.reduce((sum,o)=>sum+o.totalCents-supplierCostOf(o),0),
+  profitCents:paidOrders.reduce((sum,o)=>sum+o.totalCents-supplierCostOf(o)-o.items.reduce((s:number,i:any)=>s+(i.feeCents||0)*i.qty,0),0),
   pendingSupplierPayments:supplierQueue.length,
   pendingSupplierAmountCents:supplierQueue.reduce((sum,o)=>sum+supplierCostOf(o),0),
   shipped:orders.filter(o=>o.status==="shipped").length,
@@ -72,7 +72,7 @@ async function getAdmin(req:Request){
   products:catalog.products.slice(0,50), productCount:stats.total, sellable:stats.sellable,
   unpriced:stats.unpriced, lowStock:stats.lowStock, storageProducts:0, syncedAt:catalog.syncedAt,
   orders,questions,coupons:await listCoupons(),subscribers:db.subscribers,syncLogs:db.syncLogs,
-  profitPercent:settings.markupPercent,categories:dashboard.categories,settings,featured,dashboard,
+  profitPercent:settings.marginMidPercent,categories:dashboard.categories,settings,featured,dashboard,
   suppliers:SUPPLIERS.map(s=>({name:s,connected:!!(keys[s]?.apiKey||keys[s]?.appKey),
     markupPercent:db.profitPercent,autoPush:!!keys[s]?.autoPush,
     products:bySource(s),lastSync:catalog.syncedAt})),
@@ -113,8 +113,8 @@ async function postAdmin(req:Request){
    for(const f of allowed){ const v=cleanText(b.key?.[f],500); if(v) clean[f]=v; }
    if(!Object.keys(clean).length) return NextResponse.json({error:"No key provided"},{status:400});
    const keys=readKeys();
-   // Key paste hote hi Boss ka 25% (global profitPercent) us key ke saath
-   // stamp ho jata hai — us supplier ke har product par auto apply.
+   // Key paste hote hi pricing model (margin tiers, lib/pricing.ts) us
+   // supplier ke har product par auto apply hota hai.
    keys[b.supplier]={...keys[b.supplier],...clean,markupPercent:db.profitPercent};
    writeKeys(keys); clearCatalogCache();
    return NextResponse.json({ok:true,supplier:b.supplier,markupPercent:db.profitPercent}); }
@@ -129,7 +129,9 @@ async function postAdmin(req:Request){
    db.syncLogs.unshift({supplier:"all",message:`Live API sync: ${stats.total} products (${stats.sellable} sellable), storage products 0`,at:catalog.syncedAt});
    writeDB(db);
    return NextResponse.json({results:catalog.sources,total:stats.total,sellable:stats.sellable,unpriced:stats.unpriced,storageProducts:0,syncedAt:catalog.syncedAt}); }
- if(b.action==="applyProfit"){ db.profitPercent=Math.min(500,Math.max(0,Number(b.percent)|0)); await saveSettings({markupPercent:db.profitPercent});
+ if(b.action==="applyProfit"){ db.profitPercent=Math.min(90,Math.max(0,Number(b.percent)||0));
+   // Legacy action: ab flat markup nahi, darmiyane tier ka net margin set hota hai.
+   await saveSettings({marginMidPercent:db.profitPercent,markupPercent:db.profitPercent});
    const keys=readKeys(); let keysChanged=false;
    for(const s of SUPPLIERS){ if(keys[s]){ keys[s]={...keys[s],markupPercent:db.profitPercent}; keysChanged=true; } }
    if(keysChanged)writeKeys(keys); writeDB(db); clearCatalogCache();
@@ -158,6 +160,13 @@ async function postAdmin(req:Request){
  if(b.action==="saveSettings"){
    const next=await saveSettings({
      ...(b.markupPercent!=null?{markupPercent:Number(b.markupPercent)}:{}),
+     ...(b.marginLowPercent!=null?{marginLowPercent:Number(b.marginLowPercent)}:{}),
+     ...(b.marginMidPercent!=null?{marginMidPercent:Number(b.marginMidPercent)}:{}),
+     ...(b.marginHighPercent!=null?{marginHighPercent:Number(b.marginHighPercent)}:{}),
+     ...(b.paymentFeePercent!=null?{paymentFeePercent:Number(b.paymentFeePercent)}:{}),
+     ...(b.freightBufferPercent!=null?{freightBufferPercent:Number(b.freightBufferPercent)}:{}),
+     ...(b.freightMinCents!=null?{freightMinCents:Number(b.freightMinCents)}:{}),
+     ...(b.freightMaxCents!=null?{freightMaxCents:Number(b.freightMaxCents)}:{}),
      ...(b.autoPlaceSupplierOrder!=null?{autoPlaceSupplierOrder:Boolean(b.autoPlaceSupplierOrder)}:{}),
      ...(b.autoTrackingSync!=null?{autoTrackingSync:Boolean(b.autoTrackingSync)}:{}),
      ...(b.minRating!=null?{minRating:Number(b.minRating)}:{}),

@@ -14,42 +14,25 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const [saved,setSaved]=useState<CartItem[]>([]);
  const [compare,setCompare]=useState<any[]>([]);
  const [cartOpen,setCartOpen]=useState(false);
- // Mulk/currency: pehli dafa auto-detect (server cf-ipcountry), phir user
- // ki pasand save. Cookie har API ko wahi mulk deti hai, is liye badalne
- // par reload — har page (home/search/deals/product/cart) ek hi mulk par.
- // Qeemat base USD cents hai; fmt() mulk ki currency mein asal rate se
- // dikhata hai, rate na mile to USD hi (andaza rate kabhi nahi).
+ // Mulk/currency backend khud pehchanta hai (Cloudflare cf-ipcountry) —
+ // user ko koi selector/option nahi. Har API request par backend wahi
+ // mulk supplier ko bhejta hai; frontend ko /api/locale se mulk/currency/
+ // rate milta hai sirf display ke liye. Qeemat base USD cents hai; fmt()
+ // mulk ki currency mein asal rate se dikhata hai, rate na mile to USD.
  const [country,setCountryState]=useState("PK");
  const [fx,setFx]=useState<{rate:number|null;date:string|null;stale:boolean}>({rate:null,date:null,stale:false});
  const info=countryInfo(country);
  useEffect(()=>{
-   let saved=""; try{ saved=localStorage.getItem("ms-country")||""; }catch{}
-   const applyLocale=(code:string,rate:any,date:any,stale:any)=>{
-     setCountryState(code);
-     setFx({rate:typeof rate==="number"&&rate>0?rate:null,date:date||null,stale:!!stale});
-     try{ document.cookie=`ms_country=${code}; path=/; max-age=${365*24*3600}; samesite=lax`; }catch{}
-   };
-   if(isSupportedCountry(saved)){
-     applyLocale(saved.toUpperCase(),null,null,false);
-     fetch(`/api/locale?country=${saved.toUpperCase()}`).then(r=>r.json())
-       .then(d=>applyLocale(d.country,d.rate,d.rateDate,d.rateStale)).catch(()=>{});
-   }else{
-     fetch("/api/locale").then(r=>r.json()).then(d=>{
-       applyLocale(d.country,d.rate,d.rateDate,d.rateStale);
-       try{ localStorage.setItem("ms-country",d.country); }catch{}
-       // Pehla load PK par tha aur asal mulk aur nikla: ek dafa reload
-       // taake products/offer bhi usi mulk ke aayen.
-       if(d.country!=="PK"&&!sessionStorage.getItem("ms-locale-reloaded")){
-         sessionStorage.setItem("ms-locale-reloaded","1"); location.reload(); }
-     }).catch(()=>{});
-   }
+   // Purana manual selector wala save saaf — ab mulk sirf backend se.
+   try{ localStorage.removeItem("ms-country");
+     document.cookie="ms_country=; path=/; max-age=0; samesite=lax"; }catch{}
+   fetch("/api/locale").then(r=>r.json()).then(d=>{
+     if(!isSupportedCountry(d.country)) return;
+     setCountryState(d.country);
+     setFx({rate:typeof d.rate==="number"&&d.rate>0?d.rate:null,
+       date:d.rateDate||null,stale:!!d.rateStale});
+   }).catch(()=>{});
  },[]);
- const setCountry=(code:string)=>{
-   if(!isSupportedCountry(code)||code===country) return;
-   try{ localStorage.setItem("ms-country",code);
-     document.cookie=`ms_country=${code}; path=/; max-age=${365*24*3600}; samesite=lax`; }catch{}
-   location.reload();
- };
  const fmt=(cents:number)=>{
    if(info.currency==="USD"||!fx.rate) return money(cents);
    try{ return new Intl.NumberFormat(info.locale,{style:"currency",currency:info.currency,
@@ -213,7 +196,7 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  return <Ctx.Provider value={{cart,setCart,add,setQty,remove,cartOpen,setCartOpen,
    saved,saveForLater,moveToCart,removeSaved,
    wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,
-   dataSaver,country,setCountry,countryName:info.name,currency:info.currency,
+   dataSaver,country,countryName:info.name,currency:info.currency,
    fxRate:fx.rate,fxDate:fx.date,fxStale:fx.stale,fmt,fmtUsd:money,
    count:cart.reduce((s,i)=>s+i.qty,0),
    total:cart.reduce((s,i)=>s+i.priceCents*i.qty,0)}}>

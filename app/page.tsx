@@ -137,9 +137,10 @@ function HomeInner(){
   setLoadMoreErr(false);
   // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
   let cached:any=null;
-  try{ cached=JSON.parse(sessionStorage.getItem(`ms-feed:${key}`)||"null");
-   // Session cache sirf 60s tak: purana rate/design atka na rahe.
-   if(cached&&Date.now()-(cached.at||0)>60_000) cached=null; }catch{}
+  try{ cached=JSON.parse(localStorage.getItem(`ms-feed:${key}`)||sessionStorage.getItem(`ms-feed:${key}`)||"null");
+   // Cached products FORAN (skeleton sirf pehli dafa): 7 din tak purana
+   // page pehle dikhta hai, fresh jawab peeche aa kar badal deta hai.
+   if(cached&&Date.now()-(cached.at||0)>7*86_400_000) cached=null; }catch{}
   if(cached?.products?.length){
    const r=applyPage(cached,false,true); setLoading(false); setLoadErr(false);
    prefetchNext(key,r.nextOffset,r.hasMore);
@@ -152,9 +153,11 @@ function HomeInner(){
     // cache/products mojood hon to wahi rehne do, settled bhi na karo.
     if(!(d.products||[]).length&&cached?.products?.length){ setLoading(false); return; }
     const r=applyPage(d,false); setLoading(false); setLoadErr(false); setSettledKey(key);
-    try{ sessionStorage.setItem(`ms-feed:${key}`,JSON.stringify(
+    try{ const saved=JSON.stringify(
      {at:Date.now(),products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
-      hasMore:r.hasMore,total:d.total,categories:d.categories||[]})); }catch{}
+      hasMore:r.hasMore,total:d.total,categories:d.categories||[]});
+     localStorage.setItem(`ms-feed:${key}`,saved);
+     sessionStorage.setItem(`ms-feed:${key}`,saved); }catch{}
     // Pehla page duplicate/filter se kam reh gaya aur aage aur hai to
     // aglay pages khud lao, rukna nahi.
     if(r.fresh<PAGE_SIZE&&r.hasMore) loadMoreRef.current?.();
@@ -216,10 +219,11 @@ function HomeInner(){
    else setRefreshTick(x=>x+1); },10_000);
   return ()=>clearTimeout(t); },[loadMoreErr,loadErr,loadMore]);
  useEffect(()=>{
-  try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
-   if(cachedHome&&Date.now()-(cachedHome.at||0)<60_000) setHome(cachedHome.data); }catch{}
+  try{ const cachedHome=JSON.parse(localStorage.getItem("ms-home")||sessionStorage.getItem("ms-home")||"null");
+   if(cachedHome&&Date.now()-(cachedHome.at||0)<7*86_400_000) setHome(cachedHome.data); }catch{}
   const loadHome=()=>fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
-   try{ sessionStorage.setItem("ms-home",JSON.stringify({at:Date.now(),data:d})); }catch{} }).catch(()=>{});
+   try{ const saved=JSON.stringify({at:Date.now(),data:d});
+    localStorage.setItem("ms-home",saved); sessionStorage.setItem("ms-home",saved); }catch{} }).catch(()=>{});
   // Products pehle, sections baad mein — khaas kar slow net par.
   const idle=(window as any).requestIdleCallback;
   if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);

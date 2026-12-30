@@ -15,7 +15,7 @@ const CLIENT_HEADERS = {
   "Content-Type": "application/json",
 };
 const FRESH_MS = 30_000; // is se naya: D1-HIT, refresh bhi nahi
-const MAX_AGE_MS = 600_000; // 10 minute tak cached foran + fresh peeche (30s baad refresh); order par rate live verify hota hai
+const MAX_AGE_MS = 86_400_000; // 24 ghante tak cached FORAN + fresh peeche (30s baad refresh): supplier ka synchronous intezar kabhi nahi, 7-14s load ki asal wajah yahi thi; order par rate live verify hota hai
 const MAX_JSON_BYTES = 262_144;
 
 let tableReady: Promise<boolean> | null = null;
@@ -175,7 +175,7 @@ export async function d1CachedJson(
           if (age >= FRESH_MS) refreshInBackground(db, key, produce);
           return respond(row.json, age < FRESH_MS ? "D1-HIT" : "D1-STALE", 200, null, startedAt);
         }
-        staleJson = row.json; // 10 minute se purana: naya lao, fail ho to yahi
+        staleJson = row.json; // 24 ghante se purana: naya lao, fail ho to yahi
       }
     }
   } catch { err = err || "select-fail"; db = db || null; }

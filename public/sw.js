@@ -10,13 +10,13 @@
 //   copy, aur network jawab cache update kar deta hai.
 // - Product images runtime cache (cap ke sath).
 // - Checkout/order/payment API kabhi cache nahi.
-const VERSION = "v4";
+const VERSION = "v5";
 const SHELL = `museshop-shell-${VERSION}`;
 const DATA = `museshop-data-${VERSION}`;
 const IMG = `museshop-img-${VERSION}`;
 const KEEP = [SHELL, DATA, IMG];
 const IMG_MAX = 120;
-const NAV_TIMEOUT_MS = 3500;
+const NAV_TIMEOUT_MS = 1500;
 
 self.addEventListener("install", (e) => {
   // Sirf offline page pehle se rakho; "/" ya koi HTML shell cache NAHI —
@@ -39,19 +39,18 @@ async function trim(cacheName, max) {
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
 }
-// Data: network pehle (fresh qeemat), 2.5s se zyada lage ya offline ho
-// to cached copy — slow net par store atka bhi nahi, purana rate aam
-// halat mein dikhta bhi nahi.
-async function networkFirst(request, cacheName) {
+// Data: cached FORAN (skeleton sirf pehli dafa), fresh peeche sync ho
+// kar cache update kar deta hai — agli call/refresh par naya rate.
+// Network-first 2.5s slow net par 7-14s load ki wajah tha. Order par
+// server rate live verify karta hai, is liye purana display rate
+// nuksan nahi karta.
+async function staleWhileRevalidate(request, cacheName) {
   const cache = await caches.open(cacheName);
+  const hit = await cache.match(request);
   const network = fetch(request).then((res) => {
     if (res.ok) cache.put(request, res.clone());
     return res;
   });
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
-  const fresh = await Promise.race([network.catch(() => null), timeout]);
-  if (fresh) return fresh;
-  const hit = await cache.match(request);
   if (hit) { network.catch(() => {}); return hit; }
   return network;
 }
@@ -81,7 +80,7 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/api/home" || url.pathname === "/api/categories" ||
       url.pathname === "/api/locale" ||
       (url.pathname === "/api/products" && !url.searchParams.has("id"))) {
-    e.respondWith(networkFirst(e.request, DATA));
+    e.respondWith(staleWhileRevalidate(e.request, DATA));
     return;
   }
   if (url.pathname.startsWith("/api/")) return;

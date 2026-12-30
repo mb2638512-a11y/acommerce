@@ -14,6 +14,7 @@ function WishlistInner(){
  const [list,setList]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [shared,setShared]=useState(false); const [similar,setSimilar]=useState<any[]>([]);
  const [view,setView]=useState<"all"|"drops">("all");
+ const [sortBy,setSortBy]=useState("drops"); const [catFilter,setCatFilter]=useState("");
  const ids=sharedIds.length?sharedIds:wish;
  useEffect(()=>{ let live=true; setLoading(true);
   (async()=>{
@@ -53,7 +54,19 @@ function WishlistInner(){
  };
  const drops=list.filter(p=>p.savedPriceCents&&p.priceCents<p.savedPriceCents);
  const dropSaving=drops.reduce((s,p)=>s+(p.savedPriceCents-p.priceCents),0);
- const shown=view==="drops"?drops:list;
+ const wishCats=[...new Set(list.map(p=>p.category)
+   .filter((c:any)=>c&&c!=="Museshop"))] as string[];
+ const savingOf=(p:any)=>p.savedPriceCents&&p.priceCents<p.savedPriceCents
+   ?p.savedPriceCents-p.priceCents:0;
+ const addedAtOf=(p:any)=>wishItems.find((w:any)=>w.id===p.id)?.addedAt||"";
+ const shown=[...(view==="drops"?drops:list)]
+   .filter(p=>!catFilter||p.category===catFilter)
+   .sort((a,b)=>sortBy==="saving"?savingOf(b)-savingOf(a)
+     :sortBy==="price-asc"?a.priceCents-b.priceCents
+     :sortBy==="price-desc"?b.priceCents-a.priceCents
+     :sortBy==="recent"?String(addedAtOf(b)).localeCompare(String(addedAtOf(a)))
+     // default: price drop pehle (bari bachat upar), phir baaki
+     :(savingOf(b)>0?1:0)-(savingOf(a)>0?1:0)||savingOf(b)-savingOf(a));
  const total=list.reduce((s,p)=>s+p.priceCents,0);
  return <div className="pb-4">
   <PageHead title={sharedIds.length?"Shared wishlist":"Wishlist"}
@@ -87,6 +100,24 @@ function WishlistInner(){
     {view==="drops"&&drops.length===0&&<p className="mt-4 bg-white rounded-2xl border border-violet-50 p-5 text-sm text-zinc-500">
      No price drops yet. Prices are rechecked live every time you open this page —
      anything cheaper than when you saved it will appear here with a badge.</p>}
+    {list.length>1&&<div className="mt-3 flex gap-2 flex-wrap items-center">
+     <label className="text-xs font-black text-zinc-500">Organize
+      <select value={sortBy} onChange={e=>setSortBy(e.target.value)}
+       className="ml-2 h-9 rounded-full border border-violet-100 bg-white px-3 text-sm font-bold">
+       <option value="drops">Price drops first</option>
+       <option value="saving">Biggest saving</option>
+       <option value="recent">Recently saved</option>
+       <option value="price-asc">Price: low to high</option>
+       <option value="price-desc">Price: high to low</option>
+      </select></label>
+     {wishCats.length>1&&<div className="flex gap-1.5 flex-wrap" aria-label="Wishlist categories">
+      <button onClick={()=>setCatFilter("")}
+       className={`rounded-full px-3 h-8 text-xs font-black border ${!catFilter?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>All categories</button>
+      {wishCats.map(c=><button key={c} onClick={()=>setCatFilter(catFilter===c?"":c)}
+       className={`rounded-full px-3 h-8 text-xs font-black border ${catFilter===c?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>{c}</button>)}
+     </div>}</div>}
+    {shown.length===0&&list.length>0&&<p className="mt-4 bg-white rounded-2xl border border-violet-50 p-5 text-sm text-zinc-500">
+     Nothing in this category yet — try All categories.</p>}
     {!sharedIds.length&&list.length>1&&<div className="mt-4 flex justify-end">
      <Button size="sm" onClick={()=>{ list.forEach(p=>add?.(p,1));
        toast?.("All wishlist items added to cart"); }}>

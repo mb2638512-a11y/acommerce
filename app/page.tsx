@@ -415,8 +415,8 @@ function HomeInner(){
  };
  const voiceSupported=typeof window!=="undefined"&&
   !!((window as any).SpeechRecognition||(window as any).webkitSpeechRecognition);
- const hSection=(title:string,items:any[],extra?:any)=>{ const list=uniq(items); return list.length>0&&
-  <section id={`sec-${title.toLowerCase().replace(/[^a-z0-9]+/g,"-")}`} className="mt-5"><h2 className="font-black text-base flex items-center gap-1.5">
+ const hSection=(title:string,items:any[],extra?:any,order=5)=>{ const list=uniq(items); return list.length>0&&
+  <section style={{order}} id={`sec-${title.toLowerCase().replace(/[^a-z0-9]+/g,"-")}`} className="mt-5"><h2 className="font-black text-base flex items-center gap-1.5">
    <Sparkles size={17} className="text-violet-600"/>{title}</h2>
    <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {list.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32">
@@ -431,6 +431,19 @@ function HomeInner(){
       {p.savedPriceCents&&<s className="ml-1 text-[11px] text-zinc-400 font-normal">{fmt(p.savedPriceCents)}</s>}</span>
     </Link>)}
    </div></section>; };
+ // Home sections ki tartib interest se: cart/price-drop sab se upar
+ // (asal niyat), phir personal, naya user ho to flash/categories pehle.
+ const hasInterest=!!personal?.keyword||viewed.length>0;
+ const secOrder={
+   cart:0,
+   drops:priceDrops.length?1:6,
+   because:hasInterest?2:7,
+   flash:hasInterest?4:1,
+   categories:hasInterest?5:2,
+   vouchers:hasInterest?6:3,
+   newIn:hasInterest?3:8,
+   recent:9,
+ };
  const shortcuts=[
   {label:"Flash Sale",icon:Zap,cls:"bg-rose-50 text-rose-600",href:"/deals"},
   {label:"Free Delivery",icon:Truck,cls:"bg-emerald-50 text-emerald-600",href:"/free-delivery"},
@@ -550,8 +563,9 @@ function HomeInner(){
      :<button key={s.label} onClick={s.go} className="text-center">{inner}</button>; })}
   </section>
 
+  <div className="flex flex-col">
   {/* Continue shopping — cart chhoda ho to yaad dilao, asal items */}
-  {cart.length>0&&<section className="mt-5 bg-white rounded-3xl border border-violet-100 p-3 sm:p-4">
+  {cart.length>0&&<section style={{order:secOrder.cart}} className="mt-5 bg-white rounded-3xl border border-violet-100 p-3 sm:p-4">
    <div className="flex items-center gap-2 flex-wrap">
     <h2 className="font-black text-base flex items-center gap-1.5">
      <ShoppingCart size={17} className="text-violet-600"/>Continue shopping</h2>
@@ -565,11 +579,11 @@ function HomeInner(){
      <span className="block text-xs font-black text-rose-600">{fmt(p.priceCents)}
       <span className="text-zinc-400 font-normal"> × {p.qty}</span></span></Link>)}
    </div></section>}
-  {viewed[0]&&hSection(`Because you viewed ${(viewed[0].category&&viewed[0].category!=="Museshop")?viewed[0].category:"similar products"}`,because)}
+  {viewed[0]&&hSection(`Because you viewed ${(viewed[0].category&&viewed[0].category!=="Museshop")?viewed[0].category:"similar products"}`,because,undefined,secOrder.because)}
   {hSection("Price drops in your wishlist",priceDrops,
-   (p:any)=><span className="absolute top-1.5 left-1.5 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>)}
+   (p:any)=><span className="absolute top-1.5 left-1.5 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>,secOrder.drops)}
   {/* Vouchers — asal coupons hon tabhi */}
-  {(home?.coupons||[]).length>0&&<section id="vouchers" className="mt-5 scroll-mt-32">
+  {(home?.coupons||[]).length>0&&<section style={{order:secOrder.vouchers}} id="vouchers" className="mt-5 scroll-mt-32">
    <h2 className="font-black text-base flex items-center gap-1.5"><TicketPercent size={18} className="text-amber-600"/>Vouchers for you</h2>
    <div className="mt-2 flex gap-2 overflow-x-auto no-scrollbar pb-1">
     {[...new Map(home.coupons.map((c:any)=>[c.code,c])).values()].map((c:any)=><div key={c.code}
@@ -584,11 +598,17 @@ function HomeInner(){
    </div></section>}
 
   {/* Flash sale — asal discount wale products */}
-  {(home?.flash||[]).length>0&&<section id="flash" className="mt-5 bg-white rounded-3xl border border-rose-100 p-3 sm:p-4 scroll-mt-32">
+  {(home?.flash||[]).length>0&&<section style={{order:secOrder.flash}} id="flash" className="mt-5 bg-white rounded-3xl border border-rose-100 p-3 sm:p-4 scroll-mt-32">
    <div className="flex items-center gap-2 flex-wrap">
     <h2 className="font-black text-base flex items-center gap-1.5"><Zap size={18} className="text-rose-600" fill="currentColor"/>Flash Sale · Deals ending soon</h2>
-    <span className="text-xs font-bold text-zinc-500">Ends in</span>
-    <span className="bg-zinc-900 text-white text-xs font-black rounded-md px-2 py-0.5 tabular-nums">{countdown}</span>
+    <span className="text-xs font-bold text-zinc-500">Ends tonight in</span>
+    <span className="flex items-center gap-1" role="timer" aria-label={`Flash sale ends in ${countdown}`}>
+     {(countdown||"--:--:--").split(":").map((part,i)=>
+      <span key={i} className="flex items-center gap-1">
+       {i>0&&<span className="font-black text-zinc-400">:</span>}
+       <span className="bg-zinc-900 text-white text-xs font-black rounded-md px-1.5 py-0.5 tabular-nums min-w-7 text-center">{part}</span>
+      </span>)}
+    </span>
     <Link href="/deals"
      className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">Shop more <ChevronRight size={13}/></Link>
    </div>
@@ -602,7 +622,7 @@ function HomeInner(){
        {b.min>=80?"80%+ off":`${b.min}–${b.max}% off`}</Link>)}
     </div>; })()}
    <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-    {uniq(home.flash).map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
+    {uniq(home.flash).filter((p:any)=>disc(p)>=5).sort((a:any,b:any)=>disc(b)-disc(a)).map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-32 sm:w-36">
      <span className="relative block rounded-2xl overflow-hidden bg-zinc-50">
       <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name} width={350} height={350} loading="lazy" decoding="async" className="w-full aspect-square object-cover"/>
       <span className="absolute top-1.5 left-1.5 bg-rose-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">-{disc(p)}%</span></span>
@@ -615,21 +635,35 @@ function HomeInner(){
    </div></section>}
 
   {/* Categories grid */}
-  <section id="categories" className="mt-5 scroll-mt-32">
+  <section style={{order:secOrder.categories}} id="categories" className="mt-5 scroll-mt-32">
    <div className="flex items-center gap-2"><h2 className="font-black text-base flex items-center gap-1.5"><LayoutGrid size={18} className="text-violet-600"/>Categories</h2>
    <Link href="/categories" className="ml-auto text-xs font-black text-violet-700 inline-flex items-center">See all <ChevronRight size={13}/></Link></div>
-   <div className="mt-2 flex gap-3 overflow-x-auto no-scrollbar pb-1">
-    {(()=>{const seen=new Set<string>();return (home?.categories?.length?home.categories.map((c:any)=>c.name):cats).map((n:string)=>String(n).trim()).filter((n:string)=>{const k=n.toLowerCase().replace(/\s+/g,' ');if(!k||seen.has(k))return false;seen.add(k);return true;});})().slice(0,20).map((name:string)=>{
-     const Icon=catIcon(name);
-     return <button key={name} onClick={()=>pickCat(name)} className="shrink-0 w-[72px] text-center">
-      <span className="mx-auto w-14 h-14 rounded-full bg-white border border-violet-100 text-violet-600 grid place-items-center shadow-sm"><Icon size={23}/></span>
-      <span className="block mt-1.5 text-[10px] sm:text-[11px] font-bold leading-tight line-clamp-2">{name}</span>
+   <div className="mt-3 grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-3">
+    {(()=>{const seen=new Set<string>();
+      const list=(home?.categories?.length?home.categories
+        :cats.map((n:string)=>({name:n})))
+       .map((c:any)=>({name:String(c.name||"").trim(),imageUrl:c.imageUrl}))
+       .filter((c:any)=>{const k=c.name.toLowerCase().replace(/\s+/g,' ');
+         if(!k||seen.has(k))return false;seen.add(k);return true;});
+      // Interest wali categories pehle
+      const fav=(personal?.categories||[]).map((c:string)=>c.toLowerCase());
+      return list.sort((a:any,b:any)=>
+        (fav.includes(b.name.toLowerCase())?1:0)-(fav.includes(a.name.toLowerCase())?1:0));
+     })().slice(0,16).map((c:any)=>{
+     const Icon=catIcon(c.name);
+     return <button key={c.name} onClick={()=>pickCat(c.name)} className="text-center min-w-0">
+      {c.imageUrl
+       ?<span className="relative block w-full aspect-square rounded-2xl overflow-hidden border border-violet-100 shadow-sm bg-zinc-50">
+         <img src={dataSaver?thumb(c.imageUrl,200,60):thumb(c.imageUrl,350,70)} alt=""
+          loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover"/></span>
+       :<span className="mx-auto w-full aspect-square max-w-[76px] rounded-2xl bg-white border border-violet-100 text-violet-600 grid place-items-center shadow-sm"><Icon size={24}/></span>}
+      <span className="block mt-1.5 text-[10px] sm:text-[11px] font-bold leading-tight line-clamp-2">{c.name}</span>
      </button>; })}
    </div></section>
 
-  {hSection(personal?.categories?.[0]?`New in ${personal.categories[0]}`:"New for you",newInCats)}
+  {hSection(personal?.categories?.[0]?`New in ${personal.categories[0]}`:"New for you",newInCats,undefined,secOrder.newIn)}
   {/* Recently viewed */}
-  {viewed.length>0&&<section className="mt-5">
+  {viewed.length>0&&<section style={{order:secOrder.recent}} className="mt-5">
    <h2 className="font-black text-base flex items-center gap-1.5"><Clock size={17} className="text-violet-600"/>Recently viewed</h2>
    <div className="mt-2 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
     {viewed.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="shrink-0 w-28">
@@ -637,6 +671,7 @@ function HomeInner(){
      <span className="block mt-1 text-[11px] font-medium line-clamp-1">{p.name}</span>
      <span className="block text-xs font-black text-rose-600">{fmt(p.priceCents)}</span></Link>)}
    </div></section>}
+  </div>
   </>}
 
   {searching&&<div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar">

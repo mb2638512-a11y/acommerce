@@ -167,8 +167,17 @@ function DealsInner(){
     <p className="text-sm text-white/85">New deals sync automatically through the day.</p>
    </div>
    <div className="text-center">
-    <p className="text-[11px] font-bold uppercase tracking-wider text-white/80">Ends in</p>
-    <p className="bg-zinc-900 rounded-lg px-3 py-1 font-black tabular-nums">{countdown||"--:--:--"}</p>
+    <p className="text-[11px] font-bold uppercase tracking-wider text-white/80">Ends tonight in</p>
+    <div className="mt-1 flex items-center gap-1" role="timer"
+     aria-label={`Deals end in ${countdown||"…"}`}>
+     {(countdown||"--:--:--").split(":").map((part,i)=>
+      <span key={i} className="flex items-center gap-1">
+       {i>0&&<span className="font-black text-white/70">:</span>}
+       <span className="bg-zinc-900 rounded-lg px-2 py-1 font-black tabular-nums min-w-9">
+        {part}
+        <span className="block text-[8px] font-bold uppercase tracking-wider text-white/60">
+         {["hrs","min","sec"][i]}</span></span></span>)}
+    </div>
    </div>
   </section>
 

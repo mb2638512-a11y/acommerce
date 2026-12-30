@@ -72,19 +72,58 @@ export default function Admin() {
       <Button size="sm" variant="outline" className="ml-auto" onClick={load}>Refresh</Button>
     </div>
 
-    {/* 1. Dashboard stats — real D1 orders, no fake numbers */}
-    <section id="dashboard" className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      {[["Total orders", d.totalOrders ?? data.orders.length], ["Paid orders", d.paidOrders ?? 0],
-        ["Revenue (paid)", money(d.revenueCents ?? 0)], ["Supplier cost (paid)", money(d.supplierCostCents ?? 0)],
-        ["Profit (paid)", money(d.profitCents ?? 0)],
-        ["Pending supplier payments", `${d.pendingSupplierPayments ?? queue.length} · ${money(d.pendingSupplierAmountCents ?? queueTotal)}`],
-        ["Shipped", d.shipped ?? 0], ["Delivered", d.delivered ?? 0],
-        ["Live catalog products (not stored)", (d.productsLive ?? data.productCount ?? 0).toLocaleString()],
-        ["Categories (deep sync)", (d.categories ?? data.categories ?? 0).toLocaleString()],
-        ["Pending orders", d.pending ?? 0], ["Processing", d.processing ?? 0]]
-        .map(([k, v]) => <div key={k as string} className="bg-white rounded-2xl border p-4">
-          <p className="text-xs text-zinc-500 font-bold uppercase">{k}</p>
-          <p className="text-2xl font-black mt-1">{v}</p></div>)}
+    {/* 1. Dashboard stats — real D1 orders, no fake numbers, groups mein saaf */}
+    <section id="dashboard" className="space-y-4">
+      {(() => {
+        const totalOrders = d.totalOrders ?? data.orders.length;
+        const paidOrders = d.paidOrders ?? 0;
+        const revenue = d.revenueCents ?? 0;
+        const profit = d.profitCents ?? 0;
+        const unanswered = (data.questions || []).filter((q: any) => !q.answer).length;
+        const attention = [
+          (d.pending ?? 0) > 0 && `${d.pending} pending order${d.pending > 1 ? "s" : ""} to confirm`,
+          queue.length > 0 && `${queue.length} supplier payment${queue.length > 1 ? "s" : ""} waiting (${money(queueTotal)})`,
+          unanswered > 0 && `${unanswered} customer question${unanswered > 1 ? "s" : ""} to answer`,
+        ].filter(Boolean) as string[];
+        const groups: [string, [string, any, string?][]][] = [
+          ["Money (paid orders only)", [
+            ["Revenue", money(revenue)], ["Supplier cost", money(d.supplierCostCents ?? 0)],
+            ["Profit", money(profit), revenue > 0 ? `${Math.round(profit / revenue * 100)}% of revenue` : undefined],
+            ["Average order", paidOrders > 0 ? money(Math.round(revenue / paidOrders)) : "—"],
+          ]],
+          ["Orders", [
+            ["Total", totalOrders],
+            ["Paid", paidOrders, totalOrders > 0 ? `${Math.round(paidOrders / totalOrders * 100)}% paid` : undefined],
+            ["Pending", d.pending ?? 0], ["Processing", d.processing ?? 0],
+            ["Shipped", d.shipped ?? 0], ["Delivered", d.delivered ?? 0],
+          ]],
+          ["Catalog (live, not stored)", [
+            ["Live products", (d.productsLive ?? data.productCount ?? 0).toLocaleString()],
+            ["Categories synced", (d.categories ?? data.categories ?? 0).toLocaleString()],
+            ["Pinned on homepage", (data.featured || []).length],
+            ["Active coupons", (data.coupons || []).length],
+          ]],
+        ];
+        return <>
+          <div className={`rounded-3xl border p-4 ${attention.length
+            ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}`}>
+            <p className="font-black text-sm">{attention.length
+              ? "⚠️ Needs your attention" : "✓ All clear — nothing waiting"}</p>
+            {attention.length > 0 && <ul className="mt-1.5 text-sm space-y-0.5">
+              {attention.map(a => <li key={a}>• {a}</li>)}</ul>}
+          </div>
+          {groups.map(([title, cards]) => <div key={title}>
+            <h2 className="text-xs font-black uppercase tracking-wider text-zinc-500">{title}</h2>
+            <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-3">
+              {cards.map(([k, v, sub]) => <div key={k} className="bg-white rounded-2xl border p-4">
+                <p className="text-xs text-zinc-500 font-bold uppercase">{k}</p>
+                <p className="text-2xl font-black mt-1">{v}</p>
+                {sub && <p className="text-xs font-semibold text-zinc-500 mt-0.5">{sub}</p>}
+              </div>)}
+            </div>
+          </div>)}
+        </>;
+      })()}
     </section>
 
     <section className="grid md:grid-cols-2 gap-4">

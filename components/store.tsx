@@ -180,17 +180,19 @@ export function StoreProvider({children}:{children:React.ReactNode}){
    localStorage.setItem("ms-saved-later",JSON.stringify(saved));
    localStorage.setItem("ms-compare",JSON.stringify(compare));}catch{} },
   [cart,wish,wishItems,saved,compare]);
- const add=(p:any,qty=1,openDrawer=false)=>{
+ const touchCart=()=>{ try{localStorage.setItem("ms-cart-at",String(Date.now()));}catch{} };
+ const add=(p:any,qty=1,openDrawer=false)=>{ touchCart();
    const item:CartItem={id:p.id,name:p.name,priceCents:p.priceCents,imageUrl:p.imageUrl,qty,
      ...(p.skuId?{skuId:p.skuId}:{}),...(p.variantLabel?{variantLabel:p.variantLabel}:{})};
    setCart(c=>{const f=c.find(i=>keyOf(i)===keyOf(item));
      return f?c.map(i=>keyOf(i)===keyOf(item)?{...i,qty:Math.min(99,i.qty+qty)}:i):[...c,item];});
    if(openDrawer) setCartOpen(true); else toast("Added to cart");
  };
- const setQty=(item:CartItem,qty:number)=>setCart(c=>qty<1
+ const setQty=(item:CartItem,qty:number)=>{ touchCart(); setCart(c=>qty<1
    ?c.filter(i=>keyOf(i)!==keyOf(item))
-   :c.map(i=>keyOf(i)===keyOf(item)?{...i,qty:Math.min(99,qty)}:i));
- const remove=(item:CartItem)=>setCart(c=>c.filter(i=>keyOf(i)!==keyOf(item)));
+   :c.map(i=>keyOf(i)===keyOf(item)?{...i,qty:Math.min(99,qty)}:i)); };
+ const remove=(item:CartItem)=>{ touchCart();
+   setCart(c=>c.filter(i=>keyOf(i)!==keyOf(item))); };
  // Save for later: cart se hata kar alag list, wapas cart mein bhi aa sakta hai.
  const saveForLater=(item:CartItem)=>{ remove(item);
    setSaved(s=>s.some(i=>keyOf(i)===keyOf(item))?s:[...s,item]); toast("Saved for later"); };

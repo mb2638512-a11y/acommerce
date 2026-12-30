@@ -1,5 +1,5 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
-import { ArrowUp, Moon, Sun, X, Scale, WifiOff } from "lucide-react";
+import { ArrowUp, Moon, Sun, X, Scale, WifiOff, ShoppingCart } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useStore } from "./store"; import { startCacheSync } from "@/lib/cache-sync"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
@@ -21,12 +21,27 @@ export function Chrome(){
  const [isInstallOwner]=useState(()=>{ if(installClaimed) return false;
   installClaimed=true; return true; });
  const path=usePathname()||"";
- const {compare=[],setCompare,fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
+ const {compare=[],setCompare,cart=[],count=0,total=0,fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
  const [showTop,setShowTop]=useState(false);
  const [installEvt,setInstallEvt]=useState<any>(null);
  const [installHidden,setInstallHidden]=useState(true);
  const [offline,setOffline]=useState(false);
  const [openCompare,setOpenCompare]=useState(false);
+ const [cartRemind,setCartRemind]=useState(false);
+ // Cart chhoda ho to wapas aane par ek dafa naram yaad-dihani — sirf
+ // local, koi notification/spam nahi: cart 30 minute se purana ho,
+ // pichli reminder ko 3 din ho gaye hon, aur session mein ek hi dafa.
+ useEffect(()=>{ if(!cart.length) return;
+   try{ const at=Number(localStorage.getItem("ms-cart-at")||0);
+     if(!at){ localStorage.setItem("ms-cart-at",String(Date.now())); return; }
+     const reminded=Number(localStorage.getItem("ms-cart-reminded")||0);
+     if(Date.now()-at>30*60_000&&Date.now()-reminded>3*86_400_000
+        &&!sessionStorage.getItem("ms-cart-remind-shown")){
+       sessionStorage.setItem("ms-cart-remind-shown","1");
+       const t=setTimeout(()=>setCartRemind(true),2500);
+       return ()=>clearTimeout(t); } }catch{} },[cart.length]);
+ const dismissCartRemind=()=>{ setCartRemind(false);
+   try{localStorage.setItem("ms-cart-reminded",String(Date.now()));}catch{} };
  useEffect(()=>{ startCacheSync();
    const onScroll=()=>setShowTop(window.scrollY>700);
    window.addEventListener("scroll",onScroll,{passive:true});
@@ -99,6 +114,24 @@ export function Chrome(){
       className="p-1.5 text-zinc-400 shrink-0"><X size={16}/></button>
     </div>
    </div>}
+  {cartRemind&&cart.length>0&&!path.startsWith("/cart")&&!path.startsWith("/checkout")&&
+   <div className="fixed bottom-20 md:bottom-6 right-3 sm:right-6 z-[58] max-w-xs bg-white rounded-3xl border border-violet-100 shadow-2xl p-3.5"
+    role="status" aria-label="Cart reminder">
+    <div className="flex items-start gap-3">
+     <span className="w-10 h-10 rounded-2xl bg-violet-50 text-violet-600 grid place-items-center shrink-0">
+      <ShoppingCart size={19}/></span>
+     <span className="flex-1 min-w-0">
+      <span className="block text-sm font-black">Your cart is waiting</span>
+      <span className="block text-xs text-zinc-500 mt-0.5">
+       {count} item{count>1?"s":""} · {fmt(total)} — prices are checked live at checkout.</span></span>
+     <button aria-label="Dismiss cart reminder" onClick={dismissCartRemind}
+      className="p-1 text-zinc-400 shrink-0"><X size={16}/></button></div>
+    <div className="mt-3 flex gap-2">
+     <Link href="/checkout" onClick={dismissCartRemind}
+      className="grad text-white text-xs font-black rounded-full px-4 h-9 inline-flex items-center">Go to checkout</Link>
+     <Link href="/cart" onClick={dismissCartRemind}
+      className="border border-violet-100 text-xs font-black rounded-full px-4 h-9 inline-flex items-center">View cart</Link>
+    </div></div>}
   {showTop&&<button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}
    aria-label="Back to top"
    className="fixed bottom-40 md:bottom-6 left-4 z-[60] bg-zinc-900 text-white rounded-full p-3 shadow-2xl">

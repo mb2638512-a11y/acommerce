@@ -1,6 +1,6 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation"; import Link from "next/link";
-import { PackageSearch, Copy, Check, Truck, RotateCcw, HelpCircle, RefreshCw, ShoppingCart } from "lucide-react";
+import { PackageSearch, Copy, Check, Truck, RotateCcw, HelpCircle, RefreshCw, ShoppingCart, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { thumb } from "@/lib/utils";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 
@@ -22,6 +22,7 @@ function TrackInner(){
  const [busy,setBusy]=useState(false); const [mine,setMine]=useState<any[]>([]);
  const [cancelPhone,setCancelPhone]=useState(""); const [cancelMsg,setCancelMsg]=useState("");
  const [copied,setCopied]=useState(false); const [estimate,setEstimate]=useState<any>(null);
+ const [copiedId,setCopiedId]=useState(false); const [shared,setShared]=useState(false);
  const {add,toast,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2),currency="PKR"}=useStore()||{};
  const justPaid=params.get("paid")==="1";
  const lookup=async(orderId:string,quiet=false)=>{
@@ -56,6 +57,16 @@ function TrackInner(){
    await navigator.clipboard.writeText(o.trackingNumber);
    setCopied(true); setTimeout(()=>setCopied(false),2000);
    toast?.("Tracking number copied"); }catch{} };
+ const copyOrderId=async()=>{ try{
+   await navigator.clipboard.writeText(o.id);
+   setCopiedId(true); setTimeout(()=>setCopiedId(false),2000);
+   toast?.("Order ID copied"); }catch{} };
+ const shareTracking=async()=>{
+   const url=`${window.location.origin}/track?order=${encodeURIComponent(o.id)}`;
+   const text=`Track my Museshop order ${o.id}: ${url}`;
+   try{ if(navigator.share) await navigator.share({title:"Museshop order tracking",text,url});
+     else{ await navigator.clipboard.writeText(url); setShared(true);
+       setTimeout(()=>setShared(false),2000); toast?.("Tracking link copied"); } }catch{} };
  const reorder=(items:any[])=>{ items.forEach((i:any)=>add?.(i,i.qty));
   toast?.("Added to cart"); };
  const stepIdx=STEPS.findIndex(x=>x[0]===o?.status);
@@ -119,7 +130,13 @@ function TrackInner(){
    {o&&<div className="mt-5 border-t pt-4">
     <div className="flex items-start gap-3 flex-wrap">
      <div className="flex-1 min-w-[180px]">
-      <p className="text-sm">Order <b>{o.id}</b></p>
+      <p className="text-sm flex items-center gap-2 flex-wrap">Order <b>{o.id}</b>
+       <button type="button" onClick={copyOrderId}
+        className="inline-flex items-center gap-1 text-xs font-black text-violet-700 border border-violet-100 rounded-full px-2.5 h-7">
+        {copiedId?<Check size={13}/>:<Copy size={13}/>}{copiedId?"Copied":"Copy ID"}</button>
+       <button type="button" onClick={shareTracking}
+        className="inline-flex items-center gap-1 text-xs font-black text-violet-700 border border-violet-100 rounded-full px-2.5 h-7">
+        {shared?<Check size={13}/>:<Share2 size={13}/>}{shared?"Link copied":"Share tracking"}</button></p>
       <p className="text-xs text-zinc-500 mt-0.5">
        Placed {new Date(o.createdAt).toLocaleString()}</p>
      </div>
@@ -131,14 +148,23 @@ function TrackInner(){
     <p className="mt-2 text-sm">Total <b>{fmt(o.totalCents)}</b> · {payLabel(o.payment)}
      {o.paid?<span className="text-emerald-700 font-bold"> · Paid ✓</span>
             :<span className="text-amber-700 font-bold"> · Payment pending</span>}</p>
-    {estimate&&<p className="mt-2 text-sm font-semibold inline-flex items-center gap-1.5">
+    {estimate&&<p className="mt-2 text-sm font-semibold inline-flex items-center gap-1.5 flex-wrap">
      <Truck size={16} className="text-emerald-600"/>
      Estimated delivery: {estimate.minDays!=null&&estimate.maxDays!=null
        ?`${estimate.minDays}–${estimate.maxDays} days`
-       :`${estimate.maxDays??estimate.minDays} days`} · Delivery fee paid with order</p>}
+       :`${estimate.maxDays??estimate.minDays} days`}
+     {(()=>{ const base=new Date(o.createdAt).getTime();
+       const fmtD=(d:number)=>new Date(base+d*86_400_000)
+         .toLocaleDateString(undefined,{day:"numeric",month:"short"});
+       return estimate.minDays!=null&&estimate.maxDays!=null
+         ?<span className="text-zinc-500 font-semibold">
+           (arrives {fmtD(estimate.minDays)} – {fmtD(estimate.maxDays)})</span>:null; })()}
+     · Delivery fee paid with order</p>}
 
     {o.status!=="cancelled"&&<>
-     <div className="flex gap-1 my-4">{STEPS.map(([st],i)=>
+     <p className="mt-4 text-xs font-black text-zinc-500">
+      {stepIdx>=0?`Step ${stepIdx+1} of ${STEPS.length} · ${Math.round((stepIdx+1)/STEPS.length*100)}%`:""}</p>
+     <div className="flex gap-1 my-2">{STEPS.map(([st],i)=>
       <div key={st} className="flex-1 min-w-0">
        <div className={`h-1.5 rounded-full ${stepIdx>=i?"bg-violet-600":"bg-zinc-200"}`}/>
        <p className="text-[9px] sm:text-[10px] capitalize text-zinc-500 mt-1 truncate">{st}</p>
@@ -148,12 +174,18 @@ function TrackInner(){
        <li key={st} className="flex gap-3">
         <div className="flex flex-col items-center">
          <span className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
-           done?"bg-violet-600 border-violet-600":"bg-white border-zinc-300"}`}/>
+           done?"bg-violet-600 border-violet-600":"bg-white border-zinc-300"} ${
+           i===stepIdx&&o.status!=="delivered"?"ring-4 ring-violet-200 animate-pulse":""}`}/>
          {i<STEPS.length-1&&<span className={`w-0.5 flex-1 min-h-6 ${
            done?"bg-violet-300":"bg-zinc-200"}`}/>}</div>
         <div className="pb-4 min-w-0">
          <p className={`font-bold text-sm ${done?"":"text-zinc-400"}`}>{title}</p>
-         <p className="text-xs text-zinc-500">{desc}</p></div></li>); })}
+         <p className="text-xs text-zinc-500">{desc}
+          {i===0&&<span className="block font-semibold text-zinc-600 mt-0.5">
+           {new Date(o.createdAt).toLocaleString()}</span>}
+          {i===stepIdx&&o.status!=="delivered"&&
+           <span className="block font-black text-violet-700 mt-0.5">You are here</span>}
+         </p></div></li>); })}
      </ol></>}
 
     {o.trackingNumber&&<div className="rounded-2xl bg-violet-50 border border-violet-100 p-3.5 flex items-center gap-3 flex-wrap">
@@ -205,7 +237,7 @@ function TrackInner(){
       <span>{i.name} × {i.qty}</span><b>{fmt(i.priceCents*i.qty)}</b></p>)}
      <p className="flex justify-between border-t pt-2 mt-2"><span>Delivery fee</span><b>{o.deliveryFeeCents==null?"—":o.deliveryFeeCents===0?"Free":fmt(o.deliveryFeeCents)}</b></p>
      <p className="flex justify-between font-black"><span>Total</span><span>{fmt(o.totalCents)}</span></p>
-     <p className="text-xs text-zinc-500 mt-2">Status: {o.status}{o.paid?" · Paid":""} · museshop.omnitrade-agi.workers.dev</p>
+     <p className="text-xs text-zinc-500 mt-2">Status: {o.status}{o.paid?" · Paid":""} · museshop.pages.dev</p>
     </div>
 
     {o.status==="pending"&&!o.paid&&<form className="mt-4 border-t pt-4 grid gap-2"

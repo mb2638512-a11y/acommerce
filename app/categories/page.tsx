@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Search, ChevronRight, ChevronDown, LayoutGrid, RefreshCw,
  Shirt, Truck, Home as HomeIcon, Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag } from "lucide-react";
 import { PageHead } from "@/components/page-head"; import { Button } from "@/components/ui/button";
+import { thumb } from "@/lib/utils";
 
 const catIcon=(n:string)=>{ const s=n.toLowerCase();
  if(/phone|electronic|computer|gadget/.test(s))return Smartphone;
@@ -26,9 +27,18 @@ export default function Categories(){
  const [q,setQ]=useState(""); const [list,setList]=useState<any[]>([]);
  const [loading,setLoading]=useState(false); const [loadingMore,setLoadingMore]=useState(false);
  const [err,setErr]=useState(false); const [syncing,setSyncing]=useState(false);
+ const [catImages,setCatImages]=useState<Record<string,string>>({});
  const offsetRef=useRef(0); const hasMoreRef=useRef(false); const busyRef=useRef(false);
  const keyRef=useRef(""); const sentinelRef=useRef<HTMLDivElement>(null);
 
+ // Category card ki asal tasveer home data se (asal product image);
+ // na mile to icon — stock/jhooti image kabhi nahi.
+ useEffect(()=>{ fetch("/api/home").then(r=>r.json()).then(d=>{
+   const map:Record<string,string>={};
+   (d.categories||[]).forEach((c:any)=>{ if(c.imageUrl) map[String(c.name).toLowerCase()]=c.imageUrl; });
+   (d.flash||[]).forEach((p:any)=>{ if(p.imageUrl&&p.category)
+     map[String(p.category).toLowerCase()]??=p.imageUrl; });
+   setCatImages(map); }).catch(()=>{}); },[]);
  useEffect(()=>{ fetch("/api/categories?parent=0&limit=60").then(r=>r.json()).then(d=>{
    setTop(d.categories||[]); setSyncing(!!d.syncing); }).catch(()=>setErr(true))
    .finally(()=>setLoadingTop(false)); },[]);
@@ -101,12 +111,17 @@ export default function Categories(){
      Categories are syncing. Please check again in a moment.</p>
    :<div className="mt-3 grid grid-cols-4 sm:grid-cols-6 gap-3">
      {top.map((c:any)=>{ const Icon=catIcon(c.name); const open=openId===c.id;
+      const img=catImages[String(c.name).toLowerCase()];
       return <div key={c.id} className="min-w-0">
        <button onClick={()=>toggle(c)} aria-expanded={open}
         className="w-full text-center">
-        <span className={`mx-auto w-14 h-14 rounded-full border grid place-items-center shadow-sm ${
+        {img?<span className={`relative mx-auto block w-full aspect-square max-w-[76px] rounded-2xl overflow-hidden border shadow-sm ${
+            open?"border-violet-500 ring-2 ring-violet-300":"border-violet-100"}`}>
+           <img src={thumb(img,200,65)} alt="" loading="lazy" decoding="async"
+            className="absolute inset-0 w-full h-full object-cover"/></span>
+         :<span className={`mx-auto w-14 h-14 rounded-full border grid place-items-center shadow-sm ${
           open?"grad text-white border-transparent":"bg-white border-violet-100 text-violet-600"}`}>
-         <Icon size={23}/></span>
+         <Icon size={23}/></span>}
         <span className="block mt-1.5 text-[10px] sm:text-[11px] font-bold leading-tight line-clamp-2">
          {c.name}</span>
         <ChevronDown size={13} className={`mx-auto mt-0.5 text-zinc-400 transition ${open?"rotate-180":""}`}/>
@@ -158,8 +173,12 @@ export default function Categories(){
       {list.map((c:any)=>{ const Icon=catIcon(c.name);
        return <Link key={c.id} href={shopHref(c)}
         className="flex items-center gap-3 bg-white rounded-2xl border border-violet-50 px-3.5 py-3 min-w-0 hover:border-violet-200">
-        <span className="w-10 h-10 shrink-0 rounded-xl bg-violet-50 text-violet-600 grid place-items-center">
-         <Icon size={19}/></span>
+        {catImages[String(c.name).toLowerCase()]
+         ?<img src={thumb(catImages[String(c.name).toLowerCase()],160,65)} alt=""
+           loading="lazy" decoding="async"
+           className="w-10 h-10 shrink-0 rounded-xl object-cover bg-zinc-50"/>
+         :<span className="w-10 h-10 shrink-0 rounded-xl bg-violet-50 text-violet-600 grid place-items-center">
+         <Icon size={19}/></span>}
         <span className="flex-1 min-w-0">
          <span className="block text-sm font-bold truncate">{c.name}</span>
          <span className="block text-[11px] text-zinc-500">

@@ -76,7 +76,13 @@ export async function produceHome(country = "PK") {
     searchLiveCatalog({ sort: "discount", minDiscount: 1, limit: 24, offset: 0, country }).catch(() => null),
     getAliCategories(0).catch(() => null),
   ]);
-  const flash = (deals?.products || []).filter(p => p.compareAtCents > p.priceCents).slice(0, 16);
+  const discOf = (p: any) => p.compareAtCents > p.priceCents
+    ? Math.round((1 - p.priceCents / p.compareAtCents) * 100) : 0;
+  // Flash sale sirf asal discount, sab se bara discount pehle, duplicate nahi.
+  const flashSeen = new Set<string>();
+  const flash = (deals?.products || [])
+    .filter(p => discOf(p) >= 5 && !flashSeen.has(p.id) && flashSeen.add(p.id))
+    .sort((a, b) => discOf(b) - discOf(a)).slice(0, 16);
   const seenCat = new Set<string>();
   const topCats = (cats?.categories || [])
     .filter(c => c.parentId === "0" || c.parentId === "")
@@ -91,7 +97,15 @@ export async function produceHome(country = "PK") {
     .map(c => ({ code: c.code, percent: Math.min(90, c.percent) }));
   const body = {
     flash: flash.map(slim), banners,
-    categories: topCats.map(c => ({ id: c.id, name: c.name })), coupons,
+    // Category card par asal product image: deals products mein usi
+    // category ka product mile to usi ki tasveer, warna image nahi
+    // (frontend icon dikhayega — jhooti/stock image kabhi nahi).
+    categories: topCats.map(c => {
+      const words = String(c.name).toLowerCase().split(/[^a-z]+/).filter(w => w.length > 3);
+      const match = (deals?.products || []).find(p => p.imageUrl && p.category &&
+        words.some(w => String(p.category).toLowerCase().includes(w)));
+      return { id: c.id, name: c.name, ...(match ? { imageUrl: match.imageUrl } : {}) };
+    }), coupons,
     locale: await localeMeta(country),
   };
   return { body, cacheable: flash.length > 0 };

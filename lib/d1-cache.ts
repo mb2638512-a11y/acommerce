@@ -15,7 +15,7 @@ const CLIENT_HEADERS = {
   "Content-Type": "application/json",
 };
 const FRESH_MS = 30_000; // is se naya: D1-HIT, refresh bhi nahi
-const MAX_AGE_MS = 180_000; // 3 minute: is se purana foran nahi, supplier se naya (fail ho to stale fallback)
+const MAX_AGE_MS = 600_000; // 10 minute tak cached foran + fresh peeche (30s baad refresh); order par rate live verify hota hai
 const MAX_JSON_BYTES = 262_144;
 
 let tableReady: Promise<boolean> | null = null;

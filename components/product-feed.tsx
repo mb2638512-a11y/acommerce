@@ -20,6 +20,7 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
  const seenRef=useRef(new Set<string>()); const emptyStreakRef=useRef(0);
  const sentinelRef=useRef<HTMLDivElement>(null);
  const totalRef=useRef(0); const errMoreRef=useRef(false);
+ const prefetchRef=useRef(new Map<string,Promise<any>>());
  const [errMore,setErrMore]=useState(false);
  const load=useCallback(async(append:boolean)=>{
   const key=deps.join("|"); keyRef.current=key;
@@ -36,7 +37,9 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    for(let attempt=0;attempt<25;attempt++){
     const beforeOffset=append||attempt>0?offsetRef.current:0;
     // Slow net: lamba timeout + khud auto-retry, error dabana na pade.
-    const d=await fetchJsonRetry(makeUrl(beforeOffset,PAGE),
+    const url=makeUrl(beforeOffset,PAGE);
+    const pre=prefetchRef.current.get(url);
+    const d=(pre?await pre:null)||await fetchJsonRetry(url,
      {attempts:5,timeoutMs:dataSaver?25_000:20_000});
     if(keyRef.current!==key) return;
     if(!append&&attempt===0) setMeta({searchedFor:d.searchedFor||"",originalQuery:d.originalQuery||"",total:d.total});
@@ -52,6 +55,15 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
     // API hasMore false keh de lekin total baaki ho to feed band nahi.
     const more=!!d.hasMore||(totalRef.current>0&&next<totalRef.current);
     hasMoreRef.current=more; setHasMore(more);
+    // Agle 2 page pehle se tayyar (Data Saver par bhi, payload ~3KB):
+    // scroll par skeleton aam tor par dikhe hi na.
+    if(more) for(const off of [next,next+PAGE]){
+     const u=makeUrl(off,PAGE);
+     if(!prefetchRef.current.has(u))
+      prefetchRef.current.set(u,fetchJsonRetry(u,
+       {attempts:5,timeoutMs:dataSaver?25_000:20_000}).catch(()=>null));
+    }
+    if(prefetchRef.current.size>12) prefetchRef.current.clear();
     if(!more) break;
     if(got>=PAGE) break;
     if(next<=beforeOffset) break; // offset atka hai, loop nahi
@@ -71,14 +83,14 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
    if(es.some(e=>e.isIntersecting)&&hasMoreRef.current&&!errMoreRef.current) load(true); },
-   {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
+   {rootMargin:dataSaver?"1600px 0px":"2600px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
  },[load,products.length,dataSaver,loading,loadingMore,hasMore]);
  // Page kam/duplicate nikla aur sentinel ab bhi screen ke qareeb hai to
  // observer dobara fire nahi hota — khud check karke agla page lao.
  useEffect(()=>{ if(loading||loadingMore||!hasMore||errMore) return;
   const el=sentinelRef.current; if(!el) return;
-  const near=el.getBoundingClientRect().top<window.innerHeight+(dataSaver?500:1400);
+  const near=el.getBoundingClientRect().top<window.innerHeight+(dataSaver?1600:2600);
   if(near) load(true);
  },[loading,loadingMore,hasMore,errMore,products.length,load,dataSaver]);
  return {products,loading,loadingMore,err,errMore,hasMore,meta,sentinelRef,settled,

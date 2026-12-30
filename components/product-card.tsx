@@ -18,7 +18,7 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
  const inCompare=compare.some((c:any)=>c.id===p.id);
  return <article className="fade-up product-card bg-white rounded-3xl border border-violet-100/70 shadow-[0_2px_14px_rgba(76,29,149,.06)] hover:shadow-[0_14px_36px_rgba(76,29,149,.14)] hover:-translate-y-0.5 transition-all duration-300 overflow-hidden h-full flex flex-col min-w-0">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
-   <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name}
+   <img src={dataSaver?thumb(p.imageUrl,180,55):thumb(p.imageUrl,300,65)} alt={p.name}
     width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"}
     decoding="async" className="w-full aspect-square object-cover transition-transform duration-500 hover:scale-[1.04]"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}

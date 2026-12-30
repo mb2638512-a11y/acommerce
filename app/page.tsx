@@ -55,7 +55,7 @@ function HomeInner(){
  // scroll tab tak nahi rukta jab tak asal catalog baaki hai.
  const phaseRef=useRef<"main"|"general">("main"); const mainDoneRef=useRef(false);
  const generalOffsetRef=useRef(0);
- const prefetchRef=useRef<{key:string;offset:number;promise:Promise<any>}|null>(null);
+ const prefetchRef=useRef(new Map<string,Promise<any>>());
  const inflightRef=useRef(new Map<string,Promise<any>>());
  const pageCacheRef=useRef(new Map<string,{at:number;data:any}>());
  const suggestAbortRef=useRef<AbortController|null>(null);
@@ -97,12 +97,17 @@ function HomeInner(){
  },[]);
  // Agla page scroll end se pehle hi peeche load: user rukay baghair aage barhta hai.
  const prefetchNext=useCallback((key:string,offset:number,more:boolean)=>{
-  // Data Saver: prefetch band, net sirf scroll par kharch ho.
-  if(!more||dataSaver) { prefetchRef.current=null; return; }
-  if(prefetchRef.current?.key===key&&prefetchRef.current.offset===offset) return;
-  const promise=fetchPage(buildUrl(offset,phaseRef.current==="general"||mainDoneRef.current)).catch(()=>null);
-  prefetchRef.current={key,offset,promise};
- },[buildUrl,fetchPage,dataSaver]);
+  // Agle 2 page pehle se tayyar: scroll par skeleton dikhe hi na.
+  // Data Saver par bhi — payload ~3KB hai, images prefetch nahi hotin.
+  if(!more) return;
+  const general=phaseRef.current==="general"||mainDoneRef.current;
+  for(const off of [offset,offset+PAGE_SIZE]){
+   const k=`${key}|${general?1:0}|${off}`;
+   if(!prefetchRef.current.has(k))
+    prefetchRef.current.set(k,fetchPage(buildUrl(off,general)).catch(()=>null));
+  }
+  if(prefetchRef.current.size>12) prefetchRef.current.clear();
+ },[buildUrl,fetchPage,PAGE_SIZE]);
  const applyPage=useCallback((d:any,append:boolean,fromCache=false)=>{
   const incoming=personalized&&personal?sortByScore(d.products||[],personal):(d.products||[]);
   if(!append) seenRef.current=new Set();
@@ -127,7 +132,7 @@ function HomeInner(){
  },[PAGE_SIZE,personalized,personal,canGeneral]);
  useEffect(()=>{
   if(!personalReady) return; // local interests pehle, phir feed — double load nahi
-  const key=paramsKey; queryKeyRef.current=key; prefetchRef.current=null;
+  const key=paramsKey; queryKeyRef.current=key; prefetchRef.current.clear();
   phaseRef.current="main"; mainDoneRef.current=false; generalOffsetRef.current=0;
   setLoadMoreErr(false);
   // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
@@ -177,9 +182,8 @@ function HomeInner(){
     }
     const general=phaseRef.current==="general";
     const offset=general?generalOffsetRef.current:nextOffsetRef.current;
-    const pre=prefetchRef.current;
-    const d=(pre&&pre.key===key&&pre.offset===offset)
-     ? await pre.promise : await fetchPage(buildUrl(offset,general));
+    const pre=prefetchRef.current.get(`${key}|${general?1:0}|${offset}`);
+    const d=(pre ? await pre : null) || await fetchPage(buildUrl(offset,general));
     if(!d) throw new Error("load");
     if(queryKeyRef.current!==key) return;
     const r=applyPage(d,true);
@@ -196,7 +200,7 @@ function HomeInner(){
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) loadMore(); },
-   {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
+   {rootMargin:dataSaver?"1600px 0px":"2600px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
  },[loadMore,products.length,hasMore,dataSaver,loading,loadingMore,exhausted]);
  // Kam/duplicate page ke baad sentinel screen par hi rehta hai aur
@@ -204,7 +208,7 @@ function HomeInner(){
  // Brand filter se shown kam hon tab bhi yahi fill karega.
  useEffect(()=>{ if(loading||loadingMore||!hasMore||loadMoreErr||imgResults) return;
   const el=sentinelRef.current; if(!el) return;
-  if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?500:1400)) loadMore();
+  if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?1600:2600)) loadMore();
  },[loading,loadingMore,hasMore,loadMoreErr,imgResults,products.length,shownProducts.length,loadMore,dataSaver]);
  // Error aa bhi jaye to khud dobara try: user ko Try again na dabana pade.
  useEffect(()=>{ if(!loadMoreErr&&!loadErr) return;

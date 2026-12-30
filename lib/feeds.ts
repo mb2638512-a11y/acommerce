@@ -18,6 +18,8 @@ export async function localeMeta(country?: string) {
 
 const slim = (p: any) => {
   const { description, stock, sku, active, ...rest } = publicProduct(p) as any;
+  // Payload halka: khaali/null field wire par nahi jata.
+  for (const k of Object.keys(rest)) if (rest[k] == null || rest[k] === "") delete rest[k];
   return rest;
 };
 
@@ -29,7 +31,7 @@ export type ListParams = {
 };
 
 export async function produceProductsList(params: ListParams) {
-  const result = await searchLiveCatalog({
+  const [result, locale] = await Promise.all([searchLiveCatalog({
     q: params.q || "", category: params.category || "",
     categoryId: params.categoryId || "", sort: params.sort || "featured",
     minRating: params.minRating || 0, maxPrice: params.maxPrice || 0,
@@ -37,13 +39,13 @@ export async function produceProductsList(params: ListParams) {
     maxDiscount: params.maxDiscount || 0,
     limit: params.limit || 48, offset: params.offset || 0,
     country: params.country || "PK",
-  });
+  }), localeMeta(params.country)]);
   // List payload halka: description/sku/stock card ko nahi chahiye.
   const { sources: _s, ...slimResult } = result as any;
   return {
     cacheable: result.products.length > 0,
     body: { ...slimResult, products: result.products.map(slim), live: true, storageProducts: 0,
-      locale: await localeMeta(params.country) },
+      locale },
   };
 }
 

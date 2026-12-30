@@ -56,7 +56,11 @@ export async function GET(req: Request) {
     estimate,
     // Sach: customer se delivery charge 0 hai (hamari policy, qeemat mein
     // shamil). Supplier freight cost internal hai, customer par nahi.
-    deliveryChargeCents: 0,
+    // Delivery fee user order ke sath deta hai (Boss): asal supplier
+    // freight, har item ka jod. Kisi item ki fee na mile to null —
+    // UI estimate label dikhata hai, jhooti free kabhi nahi.
+    deliveryChargeCents: perItem.every(o => (o as any)?.freightCents != null)
+      ? perItem.reduce((s, o) => s + ((o as any).freightCents || 0), 0) : null,
     // Free delivery tag sirf tab jab har item ka asal freight 0 verify ho.
     freeDelivery: perItem.every(o => (o as any)?.freightCents === 0),
     country, countryName: countryInfo(country).name,

@@ -22,7 +22,7 @@ function CategoryInner(){
    active?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`;
  return <div className="pb-4">
   <PageHead title={name||"Category"}
-   sub="Live products in this category, free delivery on every order."
+   sub="Live products in this category, delivery fee shown at checkout."
    right={<Link href="/categories" className="shrink-0">
      <Button variant="outline" size="sm"><LayoutGrid size={15}/>All categories</Button></Link>}/>
   {subs.length>0&&<div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar"

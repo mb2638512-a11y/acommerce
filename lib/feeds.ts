@@ -13,7 +13,7 @@ export async function localeMeta(country?: string) {
   const fx = await fxRate(info.currency).catch(() => null);
   return { country: info.code, countryName: info.name, currency: info.currency,
     baseCurrency: "USD", rate: fx?.rate ?? null, rateDate: fx?.date ?? null,
-    rateStale: fx?.stale ?? false, deliveryChargeCents: 0 };
+    rateStale: fx?.stale ?? false, deliveryChargeCents: null };
 }
 
 const slim = (p: any) => {

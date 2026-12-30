@@ -35,7 +35,7 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
     ?<p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-emerald-600">
       <Truck size={12}/>Free delivery to {countryName}</p>
     :<p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-zinc-400">
-      <Truck size={12}/>Delivery included in price</p>}
+      <Truck size={12}/>Delivery fee added at checkout</p>}
    <div className="mt-auto pt-2 flex gap-1.5">
     <Button size="sm" className="flex-1 h-9 text-xs min-w-0" onClick={()=>add?.(p,1,true)}>
      <ShoppingCart size={13}/>Add</Button>

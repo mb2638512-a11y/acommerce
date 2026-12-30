@@ -7,7 +7,7 @@ export default function ShippingPolicy(){
    {h:"Delivery time",p:[
     "Delivery time depends on the product, processing time, and your country. Each product page shows the delivery estimate for your country when it is available; otherwise the delivery time is confirmed after you order. Estimates are not guaranteed delivery dates — customs checks and local delivery services can add delays beyond our control."]},
    {h:"Delivery charge",p:[
-    "There is no delivery charge on Museshop orders — delivery is included in the product price, so the total you see at checkout is the total you pay us. The only possible extra is customs duty or local tax charged by your own country (see below)."]},
+    "Delivery fee is charged with your order and shown separately at checkout before you pay — it depends on the product and your country, and is free only where the supplier offers free shipping. The checkout total (products + delivery fee) is the total you pay us. Customs duty or local tax charged by your own country is extra (see below)."]},
    {h:"Order processing",p:[
     "Your order is prepared after your payment is confirmed. Once it ships, a tracking number is added to your order."]},
    {h:"Tracking",p:[

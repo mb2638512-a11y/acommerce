@@ -23,7 +23,7 @@ export async function GET(req:Request){
     }
   }catch{ /* tracking sync fail = purana data */ }
   return NextResponse.json({order:{id:o.id,items:o.items.map((i:any)=>({id:i.id||null,name:i.name,qty:i.qty,priceCents:i.priceCents,imageUrl:i.imageUrl||null})),
-    totalCents:o.totalCents,payment:o.payment,status:o.status,paid:!!o.paidAt,paidAt:o.paidAt||null,country:o.country||"PK",trackingNumber:o.trackingNumber||null,trackingStatus:o.trackingStatus||null,createdAt:o.createdAt}});
+    totalCents:o.totalCents,subtotalCents:o.subtotalCents??null,discountCents:o.discountCents||0,deliveryFeeCents:o.deliveryFeeCents??o.freightCents??null,payment:o.payment,status:o.status,paid:!!o.paidAt,paidAt:o.paidAt||null,country:o.country||"PK",trackingNumber:o.trackingNumber||null,trackingStatus:o.trackingStatus||null,createdAt:o.createdAt}});
 }
 
 // Cancel request: sirf pending (unpaid, supplier order nahi) par, order id +

@@ -112,7 +112,7 @@ export function Chrome(){
         ["Sold",(p:any)=>p.soldCount?Number(p.soldCount).toLocaleString():"—"],
         ["Category",(p:any)=>p.category||"—"],
         ["Brand",(p:any)=>p.brand||"—"],
-        ["Delivery",()=>"Delivery included in price"]].map(([label,fn]:any)=>
+        ["Delivery",()=>"Delivery fee added at checkout"]].map(([label,fn]:any)=>
        <tr key={label} className="border-t">
         <td className="p-2 font-bold text-zinc-500">{label}</td>
         {compare.map((p:any)=><td key={p.id} className="p-2 font-semibold">{fn(p)}</td>)}

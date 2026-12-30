@@ -21,6 +21,7 @@ import { getSettings } from "./settings";
 export type QuoteItem = { id:string; name:string; qty:number;
   priceCents:number; cartPriceCents:number; costCents:number;
   freightCents:number; freightEstimated:boolean; freeDelivery:boolean;
+  deliveryFeeCents:number; deliveryFeeEstimated:boolean;
   feeCents:number; profitCents:number; marginPercent:number;
   originalCostCents:number; source:string; externalId?:string;
   skuId?:string; skuAttr?:string };
@@ -38,6 +39,7 @@ export async function quoteItems(rawItems:any[],country:string):
     const originalCostCents=variant?.originalCostCents??p.originalCostCents??0;
     let freightCents=variant?.freightCents??p.freightCents??0;
     let freightEstimated=variant?.freightEstimated??p.freightEstimated??true;
+    let deliveryFeeTotal:number|null=null; // is qty ki kul fee (supplier asal)
     // Real-time recheck is qty ke sath — cache qty=1 ka tha, order par
     // asal fee phir se supplier se confirm hoti hai.
     if(p.externalId){
@@ -48,6 +50,7 @@ export async function quoteItems(rawItems:any[],country:string):
         .sort((a,b)=>(a.freightCents??0)-(b.freightCents??0));
       if(priced.length){
         const totalFreight=priced[0].freightCents!;
+        deliveryFeeTotal=totalFreight;
         freightCents=Math.round(totalFreight/qty);
         freightEstimated=false;
         if(qty===1) await saveFreight({productId:p.externalId,country,
@@ -79,7 +82,9 @@ export async function quoteItems(rawItems:any[],country:string):
       costCents,freightCents:b.freightCents,
       freightEstimated:b.freightEstimated,
       freeDelivery:!b.freightEstimated&&b.freightCents===0,
-      feeCents:b.feeCents,profitCents:sellPriceCents-costCents-b.freightCents-b.feeCents,
+      feeCents:b.feeCents,profitCents:sellPriceCents-costCents-b.feeCents,
+      deliveryFeeCents:deliveryFeeTotal??b.freightCents*qty,
+      deliveryFeeEstimated:b.freightEstimated,
       marginPercent:b.marginPercent,originalCostCents,
       source:p.source,externalId:p.externalId,
       skuId:variant?.skuId||p.skuId,skuAttr:variant?.skuAttr||p.skuAttr});
@@ -103,20 +108,23 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
   if (city.length < 2) return { error: "Please enter your city", status: 400 };
   const { items, unverified } = await quoteItems(rawItems, country);
   if (!items.length) return { error: "No valid products", status: 400 };
-  let total = items.reduce((s, i) => s + i.priceCents * i.qty, 0);
+  const subtotal = items.reduce((s, i) => s + i.priceCents * i.qty, 0);
+  const deliveryFee = items.reduce((s, i) => s + i.deliveryFeeCents, 0);
   const coupon = (await listCoupons()).find(c => c.active &&
     c.code === cleanText(b?.coupon, 40).toUpperCase());
-  if (coupon) total = Math.round(total *
-    (1 - Math.min(90, Math.max(0, coupon.percent)) / 100));
+  const discount = coupon ? subtotal - Math.round(subtotal *
+    (1 - Math.min(90, Math.max(0, coupon.percent)) / 100)) : 0;
+  const total = subtotal - discount + deliveryFee;
   const order: Order = {
     id: "MS" + crypto.randomBytes(6).toString("hex").toUpperCase(),
     items, totalCents: total, payment, status: "pending",
     name, phone, address, city, country,
     coupon: coupon?.code, note: cleanText(b?.note,300)||undefined, createdAt: new Date().toISOString(),
-    freightCents: items.reduce((s, i) => s + (i.freightCents || 0) * i.qty, 0),
+    freightCents: deliveryFee, subtotalCents: subtotal, discountCents: discount,
+    deliveryFeeCents: deliveryFee, deliveryFeeEstimated: unverified > 0,
     adminNote: unverified
-      ? `NEW ORDER — needs review. Delivery fee not verified by supplier for ${unverified} item(s): estimate used, verify actual freight before paying supplier.`
-      : "NEW ORDER — needs review",
+      ? `NEW ORDER — needs review. Delivery fee PAID BY CUSTOMER with order (supplier ko user ke paisay se). Fee not verified by supplier for ${unverified} item(s): estimate charged, verify actual freight before paying supplier.`
+      : "NEW ORDER — needs review. Delivery fee PAID BY CUSTOMER with order (supplier ko user ke paisay se jayegi).",
   };
   await saveOrder(order);
   const adjustments = items.filter(i => i.cartPriceCents > 0 &&
@@ -130,10 +138,17 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
 // Public response: customer PII/cost kabhi wapas nahi.
 export function publicOrder(order: Order) {
   return {
-    id: order.id, totalCents: order.totalCents, payment: order.payment,
+    id: order.id, totalCents: order.totalCents,
+    subtotalCents: order.subtotalCents, discountCents: order.discountCents || 0,
+    deliveryFeeCents: order.deliveryFeeCents ?? order.freightCents ?? 0,
+    deliveryFeeEstimated: !!order.deliveryFeeEstimated,
+    payment: order.payment,
     status: order.status, country: order.country || "PK",
     coupon: order.coupon, createdAt: order.createdAt,
     trackPath: `/track?order=${order.id}`,
-    items: order.items.map(i => ({ name: i.name, qty: i.qty, priceCents: i.priceCents })),
+    items: order.items.map(i => ({ name: i.name, qty: i.qty, priceCents: i.priceCents,
+      deliveryFeeCents: (i as any).deliveryFeeCents ?? 0,
+      deliveryFeeEstimated: !!(i as any).deliveryFeeEstimated,
+      freeDelivery: !!(i as any).freeDelivery })),
   };
 }

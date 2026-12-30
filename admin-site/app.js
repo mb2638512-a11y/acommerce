@@ -124,7 +124,7 @@ function orderCard(o) {
       <div>${items}</div>
       <div>Customer: ${esc(o.name)} · ${esc(o.phone)}<br>${esc(o.address)}, ${esc(o.city || "")}, ${esc(o.country || "")}</div>
       <div>Payment: ${esc(o.payment)}${o.paidAt ? " · paid " + esc(new Date(o.paidAt).toLocaleString()) : ""}
-        · Supplier cost ${money(supplierCost(o))} · Profit ${money(o.totalCents - supplierCost(o))}</div>
+        · Delivery fee ${money(o.deliveryFeeCents??o.freightCents??0)} PAID BY CUSTOMER · Supplier cost ${money(supplierCost(o))} · Profit ${money(o.totalCents - supplierCost(o))}</div>
       <div>Supplier order: ${esc(o.supplierOrderId || "-")} · Tracking: ${esc(o.trackingNumber || "-")} ${esc(o.trackingStatus || "")}</div>
       ${o.adminNote ? `<div class="error">${esc(o.adminNote)}</div>` : ""}
       <div class="actions">

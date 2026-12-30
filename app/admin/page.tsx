@@ -124,7 +124,7 @@ export default function Admin() {
             <input type="number" min={0} step={0.01} value={(settings.freightMaxCents ?? 999) / 100}
               onChange={e => setSettings({ ...settings, freightMaxCents: Math.round(+e.target.value * 100) })}
               className="w-full h-10 rounded-xl border px-3" /></span></label>
-        <p className="text-xs text-zinc-500 sm:col-span-2">Price = (supplier cost + freight) ÷ (1 − margin − fee), capped at the supplier original price, rounded to .49/.99. Customer sees only the price.</p>
+        <p className="text-xs text-zinc-500 sm:col-span-2">Price = supplier cost ÷ (1 − margin − fee), capped at the supplier original price, rounded to .49/.99. Delivery fee customer order ke sath alag deta hai — supplier ko user ke paisay se jati hai, munafa sirf product rate se.</p>
         <label className="border rounded-2xl p-4 font-semibold">Minimum rating filter (0 = off)
           <input type="number" min={0} max={5} step={0.1} value={settings.minRating}
             onChange={e => setSettings({ ...settings, minRating: +e.target.value })}
@@ -251,7 +251,7 @@ export default function Admin() {
                         {i.feeCents != null ? ` · fee ${money(i.feeCents)}` : ""}
                         {i.profitCents != null ? ` · profit ${money(i.profitCents)}` : ""}</li>)}</ul>
                     <p className="mt-2 text-zinc-600">Supplier cost total: <b>{money(supplierCostOf(o))}</b>
-                      {o.freightCents ? ` (incl. freight ${money(o.freightCents)})` : ""}</p></div>
+                      {o.deliveryFeeCents||o.freightCents ? ` · Delivery fee ${money(o.deliveryFeeCents??o.freightCents)} — PAID BY CUSTOMER with order` : " · Delivery fee Free"}</p></div>
                   <div><p className="font-black">Customer & delivery</p>
                     <p className="mt-1">{o.name} · {o.phone}<br />{o.address}, {o.city}{o.country ? `, ${o.country}` : ""}</p>
                     <p className="mt-2 text-zinc-600">Payment: {payLabel(o.payment)}{o.paidAt ? ` · paid ${new Date(o.paidAt).toLocaleString()}` : " · not paid yet"}

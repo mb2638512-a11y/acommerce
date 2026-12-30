@@ -1,6 +1,9 @@
 // Museshop pricing model (Boss 2026-12-30): acha munafa + sab se kam qeemat.
 // Purana flat 25% markup khatam. Ab:
-//   price = (supplier cost + freight) / (1 - net margin - payment fee)
+//   price = supplier cost / (1 - net margin - payment fee)
+// Delivery fee qeemat mein NAHI (Boss 2026-12-30): user order ke sath
+// alag deta hai, supplier ko user ke paisay se jati hai. Munafa sirf
+// product rate se. Freight fields sirf delivery-fee hisaab ke liye.
 // Margin tiers: sasta (<$5) 25%, darmiyana ($5-20) 20%, mehnga ($20+) 15%
 // — mehngi cheez par margin kam taake qeemat market se upar na jaye.
 // Cap: qeemat supplier ki asal original qeemat se upar kabhi nahi
@@ -89,9 +92,8 @@ export function priceProduct(costCents: number, originalCostCents = 0,
   // alag ho jati thi. Estimate sirf cost se — har jagah ek rate.
   const freight = hasActual ? Math.max(0, Math.round(opts.freightCents!))
     : estimateFreightCents(cost, "", s);
-  const priceFreight = estimateFreightCents(cost, "", s);
   const denom = Math.max(0.1, 1 - margin / 100 - s.paymentFeePercent / 100);
-  let price = psychRoundUp(Math.ceil((cost + priceFreight) / denom));
+  let price = psychRoundUp(Math.ceil(cost / denom));
   // Cap: supplier original se upar kabhi nahi. Cap lage to neeche wala
   // .49/.99 taake asal discount bhi dikhe aur qeemat hadd ke andar rahe.
   let capped = false;
@@ -103,7 +105,7 @@ export function priceProduct(costCents: number, originalCostCents = 0,
   const fee = Math.round(price * (s.paymentFeePercent / 100));
   return { costCents: cost, originalCostCents: original,
     freightCents: freight, freightEstimated: !hasActual,
-    feeCents: fee, profitCents: price - cost - freight - fee,
+    feeCents: fee, profitCents: price - cost - fee,
     marginPercent: margin, priceCents: price,
     // Compare-at sirf asal supplier original, aur sirf jab qeemat us se
     // kam ho — fake discount kabhi nahi.

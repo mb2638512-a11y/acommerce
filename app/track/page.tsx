@@ -114,7 +114,7 @@ function TrackInner(){
      <Truck size={16} className="text-emerald-600"/>
      Estimated delivery: {estimate.minDays!=null&&estimate.maxDays!=null
        ?`${estimate.minDays}–${estimate.maxDays} days`
-       :`${estimate.maxDays??estimate.minDays} days`} · No delivery charge</p>}
+       :`${estimate.maxDays??estimate.minDays} days`} · Delivery fee paid with order</p>}
 
     {o.status!=="cancelled"&&<>
      <div className="flex gap-1 my-4">{STEPS.map(([st],i)=>
@@ -182,7 +182,7 @@ function TrackInner(){
      <p>Order {o.id} · {new Date(o.createdAt).toLocaleString()}</p>
      {o.items.map((i:any,ix:number)=><p key={ix} className="flex justify-between gap-3">
       <span>{i.name} × {i.qty}</span><b>{fmt(i.priceCents*i.qty)}</b></p>)}
-     <p className="flex justify-between border-t pt-2 mt-2"><span>Delivery</span><b>Free</b></p>
+     <p className="flex justify-between border-t pt-2 mt-2"><span>Delivery fee</span><b>{o.deliveryFeeCents==null?"—":o.deliveryFeeCents===0?"Free":fmt(o.deliveryFeeCents)}</b></p>
      <p className="flex justify-between font-black"><span>Total</span><span>{fmt(o.totalCents)}</span></p>
      <p className="text-xs text-zinc-500 mt-2">Status: {o.status}{o.paid?" · Paid":""} · museshop.omnitrade-agi.workers.dev</p>
     </div>

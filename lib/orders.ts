@@ -36,7 +36,7 @@ export async function getD1(): Promise<D1 | null> {
       // Migration-safe columns: batch mein ek fail ho to alag try neeche.
       if (db.batch) { try { await db.batch(stmts); } catch { await stmts[0].run(); } }
       else await stmts[0].run();
-      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT"]) {
+      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT", "subtotal_cents INTEGER", "discount_cents INTEGER", "delivery_fee_cents INTEGER"]) {
         try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
       }
       return true;
@@ -53,6 +53,8 @@ const rowToOrder = (r: any): Order => ({
   trackingNumber: r.tracking_number || undefined,
   trackingStatus: r.tracking_status || undefined,
   freightCents: r.freight_cents ?? undefined,
+  subtotalCents: r.subtotal_cents ?? undefined, discountCents: r.discount_cents ?? undefined,
+  deliveryFeeCents: r.delivery_fee_cents ?? r.freight_cents ?? undefined,
   paidAt: r.paid_at || undefined, adminNote: r.admin_note || undefined,
   supplierPaidAt: r.supplier_paid_at || undefined,
   createdAt: r.created_at,
@@ -62,14 +64,15 @@ export async function saveOrder(order: Order): Promise<"d1" | "file"> {
   const db = await getD1();
   if (db) {
     try {
-      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,note,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,note,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at,subtotal_cents,discount_cents,delivery_fee_cents)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(order.id, JSON.stringify(order.items), order.totalCents, order.payment,
           order.status, order.name, order.phone, order.address, order.city,
           order.country || "PK", order.coupon || null, order.note || null, order.supplierOrderId || null,
           order.trackingNumber || null, order.trackingStatus || null,
           order.freightCents ?? null, order.paidAt || null, order.adminNote || null,
-          order.createdAt).run();
+          order.createdAt, order.subtotalCents ?? null, order.discountCents ?? null,
+          order.deliveryFeeCents ?? null).run();
       return "d1";
     } catch { /* D1 fail ho to file fallback, order gum nahi hona chahiye */ }
   }

@@ -65,7 +65,7 @@ export function cacheKey(req: Request): string {
   // v4: currency guard se gir kar 1-2 products walay khaali page cache
   // se saaf (v3 mein PKR row ajnabi samajh kar gir jati thi) — nayi
   // key, purana khaali jawab kabhi nahi.
-  return `v7:${u.pathname}${qs ? `?${qs}` : ""}`;
+  return `v8:${u.pathname}${qs ? `?${qs}` : ""}`;
 }
 
 // Cron warm: umar jo bhi ho, fresh la kar D1 mein save karo.

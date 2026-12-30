@@ -127,7 +127,7 @@ function DealsInner(){
 
  return <div className="pb-4">
   <PageHead title="Flash Sale & Deals"
-   sub="Real discounts only — prices checked live, free delivery on every order."/>
+   sub="Real discounts only — prices checked live, delivery fee shown at checkout."/>
   <section className="mt-4 rounded-3xl bg-rose-600 text-white p-4 sm:p-5 flex items-center gap-3 flex-wrap">
    <span className="bg-white/20 rounded-2xl p-2.5"><Zap size={22} fill="currentColor"/></span>
    <div className="flex-1 min-w-[160px]">

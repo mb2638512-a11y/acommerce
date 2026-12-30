@@ -36,7 +36,7 @@ function SearchInner(){
    active?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`;
  return <div className="pb-4">
   <PageHead title={q?`Results for “${q}”`:"Search"}
-   sub="Live products, real prices, free delivery."/>
+   sub="Live products, real prices, delivery fee shown at checkout."/>
   <form className="mt-4 flex gap-2" onSubmit={e=>{e.preventDefault();go(input);}}>
    <label className="flex-1 min-w-0 flex items-center gap-2 bg-white rounded-full pl-4 pr-2 h-11 border-2 border-violet-500/70">
     <Search size={18} className="text-violet-600 shrink-0"/>

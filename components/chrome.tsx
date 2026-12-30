@@ -1,7 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
 import { ArrowUp, Moon, Sun, X, Scale, WifiOff, ShoppingCart, RefreshCw } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useStore } from "./store"; import { startCacheSync } from "@/lib/cache-sync"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { useStore } from "./store"; import { startCacheSync } from "@/lib/cache-sync"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { APP_VERSION } from "@/lib/version";
 
 export function ThemeToggle(){
  const [dark,setDark]=useState(false);
@@ -30,6 +30,7 @@ export function Chrome(){
  const [cartRemind,setCartRemind]=useState(false);
  const [updateReady,setUpdateReady]=useState(false);
  const [waitingWorker,setWaitingWorker]=useState<any>(null);
+ const [nativeUpdate,setNativeUpdate]=useState<any>(null);
  // Cart chhoda ho to wapas aane par ek dafa naram yaad-dihani — sirf
  // local, koi notification/spam nahi: cart 30 minute se purana ho,
  // pichli reminder ko 3 din ho gaye hon, aur session mein ek hi dafa.
@@ -100,6 +101,29 @@ export function Chrome(){
      window.removeEventListener("online",onOn);
      window.removeEventListener("offline",onOff); };
  },[]);
+ // OTA: /api/version har minute + focus/resume par check. Server version
+ // is page se naya ho to update patti; Android native purana ho to
+ // download patti. Cart/data localStorage mein mehfooz rehta hai.
+ useEffect(()=>{ let stop=false;
+   const check=async()=>{ try{
+     const r=await fetch("/api/version",{cache:"no-store"});
+     if(!r.ok) return; const d=await r.json(); if(stop) return;
+     const newer=(a:string,b:string)=>{ const x=a.split(".").map(Number),y=b.split(".").map(Number);
+       for(let i=0;i<3;i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)>(y[i]||0); } return false; };
+     if(d.version&&newer(d.version,APP_VERSION)) setUpdateReady(true);
+     const bridge=(window as any).MuseshopApp;
+     if(bridge?.versionCode&&d.androidVersionCode>bridge.versionCode())
+       setNativeUpdate(d);
+   }catch{} };
+   check(); const t=setInterval(check,60_000);
+   const onVis=()=>{ if(document.visibilityState==="visible") check(); };
+   document.addEventListener("visibilitychange",onVis);
+   window.addEventListener("focus",check);
+   window.addEventListener("museshop-resume",check);
+   return ()=>{ stop=true; clearInterval(t);
+     document.removeEventListener("visibilitychange",onVis);
+     window.removeEventListener("focus",check);
+     window.removeEventListener("museshop-resume",check); }; },[]);
  const disc=(p:any)=>p.compareAtCents>p.priceCents
    ?Math.round((1-p.priceCents/p.compareAtCents)*100):0;
  return <>
@@ -112,10 +136,19 @@ export function Chrome(){
    <button onClick={()=>{ setUpdateReady(false);
      try{ Object.keys(sessionStorage).filter(k=>k.startsWith("ms-feed:")||k==="ms-home")
        .forEach(k=>sessionStorage.removeItem(k)); }catch{}
-     if(waitingWorker) waitingWorker.postMessage("SKIP_WAITING");
+     if(waitingWorker){ waitingWorker.postMessage("SKIP_WAITING");
+       // controllerchange par reload hota hai; na ho to 3s mein khud restart.
+       setTimeout(()=>window.location.reload(),3000); }
      else window.location.reload(); }}
     className="grad rounded-full px-4 h-8 text-sm font-black shrink-0">Update</button>
    <button aria-label="Dismiss update" onClick={()=>setUpdateReady(false)}
+    className="p-1 shrink-0"><X size={16}/></button>
+  </div>}
+  {nativeUpdate&&<div className="fixed top-28 left-1/2 -translate-x-1/2 z-[61] bg-violet-700 text-white rounded-full pl-4 pr-2 py-2 flex items-center gap-3 shadow-2xl max-w-[92vw]"
+   role="status" aria-label="App update available">
+   <span className="text-xs sm:text-sm font-bold whitespace-nowrap">New app version {nativeUpdate.version}</span>
+   <a href={nativeUpdate.apkUrl||"/"} className="bg-white text-violet-700 rounded-full px-4 h-8 text-sm font-black shrink-0 inline-flex items-center">Download</a>
+   <button aria-label="Dismiss app update" onClick={()=>setNativeUpdate(null)}
     className="p-1 shrink-0"><X size={16}/></button>
   </div>}
   {isInstallOwner&&installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&

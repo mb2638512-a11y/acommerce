@@ -41,7 +41,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    setActiveTab(anchor);
    window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY-128,behavior:"smooth"}); };
  return <div className="mt-4 pb-28 md:pb-0">
- <nav aria-label="Product sections" className="sticky top-[3.75rem] z-30 bg-white rounded-full border border-violet-100 p-1 flex gap-1 overflow-x-auto no-scrollbar shadow-md">
+ <nav aria-label="Product sections" className="sticky top-[3.65rem] z-30 bg-white rounded-full border border-violet-100 p-1 flex gap-1 overflow-x-auto no-scrollbar shadow-md">
   {[["overview","Overview"],["ratings","Ratings"],["details","Product Details"],["recommend","Recommend"]].map(([a,label])=>
    <button key={a} onClick={()=>scrollTo(a)} aria-current={activeTab===a?"true":undefined}
     className={`flex-1 shrink-0 rounded-full px-3 h-10 text-[13px] sm:text-sm font-black whitespace-nowrap ${activeTab===a?"grad text-white":"text-zinc-800 hover:bg-violet-50"}`}>{label}</button>)}

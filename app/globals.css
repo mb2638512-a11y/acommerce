@@ -62,3 +62,26 @@ html.dark .border-zinc-300 { border-color:#383254 !important; }
 html.dark .text-emerald-800 { color:#6ee7b7 !important; }
 html.dark .bg-violet-300 { background-color:#4c1d95 !important; }
 html.dark .border-violet-200 { border-color:#4c3a7a !important; }
+
+/* Premium polish: solid header/search (scroll par overlap/garble kabhi
+   nahi), saaf typography, naram shadows, shimmer skeleton. */
+body { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  letter-spacing:-.01em; }
+::selection { background:#db2777; color:#fff; }
+.header-bar { background:#fff; border-bottom:1px solid #f0e9fb;
+  box-shadow:0 6px 24px rgba(76,29,149,.07); }
+.search-bar { background:#faf9fc;
+  box-shadow:0 10px 24px -18px rgba(76,29,149,.35); }
+html.dark .header-bar { background:#1d1a2b; border-bottom-color:#383254;
+  box-shadow:0 6px 24px rgba(0,0,0,.4); }
+html.dark .search-bar { background:#12101a;
+  box-shadow:0 10px 24px -18px rgba(0,0,0,.7); }
+.grad { background:linear-gradient(120deg,#7c3aed,#db2777 55%,#f59e0b); }
+.grad-text { background:linear-gradient(120deg,#7c3aed,#db2777 70%,#f59e0b);
+  -webkit-background-clip:text; background-clip:text; color:transparent; }
+.product-card img { will-change:transform; }
+@keyframes shimmer { from { opacity:.55; } to { opacity:1; } }
+.skeleton-card { animation:shimmer 1.1s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .skeleton-card { animation:none; }
+  .product-card { transition:none; } }
+h1,h2,h3 { letter-spacing:-.02em; }

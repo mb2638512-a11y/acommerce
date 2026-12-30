@@ -1,7 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
-import { ArrowUp, Moon, Sun, X, Scale, Download, WifiOff } from "lucide-react";
+import { ArrowUp, Moon, Sun, X, Scale, WifiOff } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { useStore } from "./store"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
 export function ThemeToggle(){
  const [dark,setDark]=useState(false);
@@ -15,7 +15,11 @@ export function ThemeToggle(){
   className="p-2 rounded-full hover:bg-violet-50">{dark?<Sun size={20}/>:<Moon size={20}/>}</button>;
 }
 
+// Install banner sirf EK: module flag se duplicate mount par bhi ek hi.
+let installClaimed=false;
 export function Chrome(){
+ const [isInstallOwner]=useState(()=>{ if(installClaimed) return false;
+  installClaimed=true; return true; });
  const path=usePathname()||"";
  const {compare=[],setCompare,fmt=(c:number)=>"$"+(c/100).toFixed(2)}=useStore()||{};
  const [showTop,setShowTop]=useState(false);
@@ -80,10 +84,10 @@ export function Chrome(){
  return <>
   {offline&&<div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-zinc-900 text-white text-xs font-bold rounded-full px-4 py-2 inline-flex items-center gap-2 shadow-2xl">
    <WifiOff size={14}/>You are offline. Saved pages still work.</div>}
-  {installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&
+  {isInstallOwner&&installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&
    <div className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-8">
-    <div className="flex items-center gap-3 rounded-2xl border border-violet-100 bg-white p-3">
-     <span className="grad text-white rounded-xl p-2 shrink-0"><Download size={16}/></span>
+    <div className="install-card flex items-center gap-3 rounded-3xl border border-violet-100 bg-white p-3.5 shadow-lg shadow-violet-600/5">
+     <LogoMark size={42}/>
      <span className="flex-1 min-w-0">
       <span className="block text-sm font-black">Install the Museshop app</span>
       <span className="block text-xs text-zinc-500">Faster opening and easy order tracking.</span></span>

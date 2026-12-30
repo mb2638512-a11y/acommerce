@@ -1,7 +1,7 @@
-"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome";
+"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome"; import { Logo } from "./logo";
 export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved,countryName="Pakistan",fmt=(c:number)=>"$"+(c/100).toFixed(2)}=s;
- return <><header className="sticky top-0 z-40 glass border-b border-violet-100"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
- <Link href="/" className="text-xl font-black tracking-tight"><span className="grad-text">Muse</span>shop</Link>
+ return <><header className="sticky top-0 z-40 glass header-bar"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
+ <Logo/>
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
  <nav className="hidden lg:flex items-center gap-4 ml-6 text-sm font-bold">
  <Link href="/deals" className="hover:text-violet-700">Deals</Link>

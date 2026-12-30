@@ -16,14 +16,14 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const dropped=savedPrice&&p.priceCents<savedPrice;
  const inCompare=compare.some((c:any)=>c.id===p.id);
- return <article className="fade-up bg-white rounded-2xl border border-violet-50 shadow-sm hover:shadow-xl transition overflow-hidden h-full flex flex-col min-w-0">
+ return <article className="fade-up product-card bg-white rounded-3xl border border-violet-100/70 shadow-[0_2px_14px_rgba(76,29,149,.06)] hover:shadow-[0_14px_36px_rgba(76,29,149,.14)] hover:-translate-y-0.5 transition-all duration-300 overflow-hidden h-full flex flex-col min-w-0">
   <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">
    <img src={dataSaver?thumb(p.imageUrl,200,60):thumb(p.imageUrl,350,70)} alt={p.name}
     width={350} height={350} loading={i<2?"eager":"lazy"} fetchPriority={i<2?"high":"auto"}
-    decoding="async" className="w-full aspect-square object-cover"/>
+    decoding="async" className="w-full aspect-square object-cover transition-transform duration-500 hover:scale-[1.04]"/>
    {d>0&&<span className="absolute top-2 left-2 bg-rose-600 text-white text-[11px] font-black rounded-md px-1.5 py-0.5">-{d}%</span>}
    {dropped&&<span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-black rounded-md px-1.5 py-0.5">Price dropped</span>}</Link>
-  <div className="p-3 flex flex-col flex-1 min-w-0">
+  <div className="p-3.5 flex flex-col flex-1 min-w-0">
    <Link href={`/product/${p.id}`} className="font-medium text-[13px] leading-snug line-clamp-2 min-h-[2.35em]">{p.name}</Link>
    <p className="mt-1 flex items-center gap-1 text-xs text-amber-500 font-bold">
     <Star size={12} fill="currentColor"/>{p.rating||"—"}
@@ -53,7 +53,7 @@ export function ProductCard({p,i=0}:{p:any;i?:number}){
 export function ProductGridSkeleton({count=8}:{count?:number}){
  return <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
   {Array.from({length:count}).map((_,i)=><div key={i}
-   className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
+   className="bg-white rounded-3xl border border-violet-100/70 overflow-hidden skeleton-card">
    <div className="aspect-square bg-zinc-100"/>
    <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
    <div className="h-3 w-2/3 bg-zinc-100 rounded"/>

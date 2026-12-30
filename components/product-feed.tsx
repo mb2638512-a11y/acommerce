@@ -2,6 +2,7 @@
 import { PackageSearch, RefreshCw } from "lucide-react";
 import { useStore } from "@/components/store"; import { Button } from "@/components/ui/button";
 import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
+import { fetchJsonRetry } from "@/lib/fetch-json";
 
 // Shared infinite auto-load feed — deals/search/category sab yahi use karte
 // hain: scroll par agla page khud, skeleton, error retry, empty state.
@@ -34,11 +35,9 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
    let got=0;
    for(let attempt=0;attempt<25;attempt++){
     const beforeOffset=append||attempt>0?offsetRef.current:0;
-    const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),8_000);
-    const r=await fetch(makeUrl(beforeOffset,PAGE),{signal:ac.signal});
-    clearTimeout(kill);
-    if(!r.ok) throw new Error("load");
-    const d=await r.json();
+    // Slow net: lamba timeout + khud auto-retry, error dabana na pade.
+    const d=await fetchJsonRetry(makeUrl(beforeOffset,PAGE),
+     {attempts:5,timeoutMs:dataSaver?25_000:20_000});
     if(keyRef.current!==key) return;
     if(!append&&attempt===0) setMeta({searchedFor:d.searchedFor||"",originalQuery:d.originalQuery||"",total:d.total});
     if(typeof d.total==="number") totalRef.current=d.total;
@@ -63,6 +62,10 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
     else { errMoreRef.current=true; setErrMore(true); } } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },deps); // eslint-disable-line
+ // Error aa bhi jaye to khud dobara try: user ko button na dabana pade.
+ useEffect(()=>{ if(!err&&!errMore) return;
+  const t=setTimeout(()=>{ errMore?load(true):load(false); },10_000);
+  return ()=>clearTimeout(t); },[err,errMore,load]);
  useEffect(()=>{ offsetRef.current=0; hasMoreRef.current=false; setHasMore(false);
   load(false); },[load]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
@@ -96,7 +99,7 @@ export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
   :err?<div className="py-16 text-center px-2">
     <RefreshCw className="mx-auto text-zinc-300" size={44}/>
     <p className="mt-3 font-black text-lg">Products could not load</p>
-    <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
+    <p className="text-sm text-zinc-500 mt-1">Connection is slow — retrying automatically…</p>
     <Button className="mt-4" onClick={retry}>Retry</Button></div>
   :products.length===0?<div className="py-16 text-center px-2">
     <PackageSearch className="mx-auto text-zinc-300" size={48}/>
@@ -110,7 +113,7 @@ export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
   <div ref={sentinelRef} aria-live="polite">
    {loadingMore&&<div className="mt-4"><p className="text-center text-xs font-bold text-zinc-400 py-2 animate-pulse">Loading more products…</p><ProductGridSkeleton count={2}/></div>}
    {errMore&&!loadingMore&&<div className="text-center py-4">
-     <p className="text-sm text-zinc-500">More products could not load.</p>
+     <p className="text-sm text-zinc-500">Connection is slow — more products will load automatically…</p>
      <Button className="mt-2" variant="outline" onClick={retryMore}>Try again</Button></div>}
    {!loading&&!loadingMore&&settled&&products.length>0&&!hasMore&&
     <p className="text-center text-sm font-semibold text-zinc-500 py-6">

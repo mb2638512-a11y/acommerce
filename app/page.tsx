@@ -3,6 +3,7 @@ import { Search, SlidersHorizontal, Star, ShoppingCart, Heart, X, BadgePercent, 
  ShieldCheck, Truck, RotateCcw, TicketPercent, LayoutGrid, Zap, Gift, ChevronRight, Check, Sparkles, Shirt, Home as HomeIcon,
  Smartphone, HeartPulse, Dumbbell, Baby, Car, Gem, ShoppingBag, Camera, Mic, Scale, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { ProductCard as Card } from "@/components/product-card"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { readInterests, sortByScore, type Interests } from "@/lib/personal";
+import { fetchJsonRetry } from "@/lib/fetch-json";
 
 // Pehla page halka (20, Data Saver par 12): slow net par products jaldi dikhen,
 // baaki infinite scroll prefetch se aata hai. Page size ek jaisa = duplicate nahi.
@@ -88,10 +89,10 @@ function HomeInner(){
   if(flying) return flying;
   // 10s timeout: slow net par skeleton hamesha nahi phansta — fail par
   // session-cached products rehte hain, warna saaf Retry dikhta hai.
-  const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),7_000);
-  const job=fetch(url,{signal:ac.signal}).then(r=>{ if(!r.ok) throw new Error("load"); return r.json(); })
+  // Slow net: lamba timeout + khud auto-retry backoff ke sath.
+  const job=fetchJsonRetry(url,{attempts:5,timeoutMs:20_000})
    .then(d=>{ if(d?.products?.length) pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
-   .finally(()=>{ clearTimeout(kill); inflightRef.current.delete(url); });
+   .finally(()=>{ inflightRef.current.delete(url); });
   inflightRef.current.set(url,job); return job;
  },[]);
  // Agla page scroll end se pehle hi peeche load: user rukay baghair aage barhta hai.
@@ -205,6 +206,11 @@ function HomeInner(){
   const el=sentinelRef.current; if(!el) return;
   if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?500:1400)) loadMore();
  },[loading,loadingMore,hasMore,loadMoreErr,imgResults,products.length,shownProducts.length,loadMore,dataSaver]);
+ // Error aa bhi jaye to khud dobara try: user ko Try again na dabana pade.
+ useEffect(()=>{ if(!loadMoreErr&&!loadErr) return;
+  const t=setTimeout(()=>{ if(loadMoreErr) loadMore();
+   else setRefreshTick(x=>x+1); },10_000);
+  return ()=>clearTimeout(t); },[loadMoreErr,loadErr,loadMore]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
    if(cachedHome&&Date.now()-(cachedHome.at||0)<60_000) setHome(cachedHome.data); }catch{}
@@ -352,7 +358,7 @@ function HomeInner(){
  ];
  return <div>
   {/* Sticky search */}
-  <section className="sticky top-14 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2 bg-[#faf9fc]">
+  <section className="sticky top-14 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-2.5 search-bar">
    <div className="flex gap-2">
     <div className="relative flex-1">
      <label className="flex items-center gap-2 bg-white rounded-full pl-4 pr-1 h-11 border-2 border-violet-500/70">
@@ -589,7 +595,7 @@ function HomeInner(){
      <div className="h-3 w-full bg-zinc-100 rounded"/><div className="h-3 w-2/3 bg-zinc-100 rounded"/></div></div>)}
     </div></div>}
    {loadMoreErr&&<div className="text-center py-4">
-    <p className="text-sm text-zinc-500">More products could not load.</p>
+    <p className="text-sm text-zinc-500">Connection is slow — more products will load automatically…</p>
     <Button className="mt-2" variant="outline" onClick={()=>loadMore()}>Try again</Button></div>}
    {exhausted&&!loading&&!loadingMore&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
     You have seen everything here. Try a search for more.</p>}

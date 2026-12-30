@@ -4,6 +4,7 @@ import { Zap, TicketPercent, Check, PackageSearch, RefreshCw, Search, X, LayoutG
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
 import { Button } from "@/components/ui/button";
+import { fetchJsonRetry } from "@/lib/fetch-json";
 
 // Discount/Flash Sale ka alag page: sirf asal discount (supplier ki purani
 // qeemat sale se zyada ho tabhi), bands, category, sort, infinite auto-load.
@@ -75,11 +76,8 @@ function DealsInner(){
    let got=0;
    for(let attempt=0;attempt<25;attempt++){
     const beforeOffset=append||attempt>0?offsetRef.current:0;
-    const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),12_000);
-    const r=await fetch(url(beforeOffset),{signal:ac.signal});
-    clearTimeout(kill);
-    if(!r.ok) throw new Error("load");
-    const d=await r.json();
+    const d=await fetchJsonRetry(url(beforeOffset),
+     {attempts:5,timeoutMs:dataSaver?25_000:20_000});
     if(keyRef.current!==key) return;
     if(!append&&attempt===0) setSearchedFor(d.searchedFor||"");
     if(typeof d.total==="number") totalRef.current=d.total;
@@ -133,6 +131,9 @@ function DealsInner(){
      return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); }); })
    .catch(()=>{});
   return ()=>{dead=true;}; },[q,cat]);
+ useEffect(()=>{ if(!err&&!errMore) return;
+  const t=setTimeout(()=>load(errMore),10_000);
+  return ()=>clearTimeout(t); },[err,errMore,load]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
    if(es.some(e=>e.isIntersecting)&&hasMoreRef.current&&!errMoreRef.current) load(true); },
@@ -248,7 +249,7 @@ function DealsInner(){
     </div>}
    <div ref={sentinelRef} aria-live="polite">
     {loadingMore&&<div className="mt-4"><ProductGridSkeleton count={4}/></div>}
-    {errMore&&!loadingMore&&<div className="text-center py-4"><p className="text-sm text-zinc-500">More deals could not load.</p><Button className="mt-2" variant="outline" onClick={()=>load(true)}>Try again</Button></div>}
+    {errMore&&!loadingMore&&<div className="text-center py-4"><p className="text-sm text-zinc-500">Connection is slow — more deals will load automatically…</p><Button className="mt-2" variant="outline" onClick={()=>load(true)}>Try again</Button></div>}
     {!loading&&!loadingMore&&products.length>0&&!hasMore&&
      <p className="text-center text-sm font-semibold text-zinc-500 py-6">
       You have seen every deal here. New deals sync automatically.</p>}

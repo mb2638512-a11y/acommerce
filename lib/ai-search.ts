@@ -1,24 +1,26 @@
-// Optional AI search samajh (NVIDIA NIM, Nemotron 3 Super).
-// Sirf tab chalta hai jab backend env mein NVIDIA_API_KEY ho AUR query
-// mushkil ho (lib/search-smart.ts hard=true). Key code/chat/frontend
-// mein kabhi nahi — sirf Cloudflare secret. Timeout chhota, fail ho to
-// aam smart search hi chalti hai, user ko kabhi intezar/error nahi.
+// Optional AI search samajh (InfinityRouter, claude-sonnet-5-5).
+// Sirf tab chalta hai jab backend env mein INFINITYROUTER_API_KEY ho AUR
+// query mushkil ho (lib/search-smart.ts hard=true). Model env
+// INFINITYROUTER_MODEL se badal sakta hai. Key code/chat/frontend mein
+// kabhi nahi — sirf Cloudflare secret. Timeout chhota, fail ho to aam
+// smart search hi chalti hai, user ko kabhi intezar/error nahi.
 // Frontend par AI ka koi zikr nahi.
 
-const MODEL = "nvidia/nemotron-3-super-120b-a12b";
-const ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
+const DEFAULT_MODEL = "claude-sonnet-5-5";
+const ENDPOINT = "https://infinityrouter.dev/v1/chat/completions";
 const TIMEOUT_MS = 2500;
 const cache = new Map<string, { keyword: string; at: number }>();
 const CACHE_MS = 60 * 60 * 1000; // ek query ka jawab 1 ghanta yaad
 
 export function aiSearchEnabled(): boolean {
-  return !!process.env.NVIDIA_API_KEY;
+  return !!process.env.INFINITYROUTER_API_KEY;
 }
 
 // Mushkil jumla -> supplier keyword. Null matlab AI nahi chala / fail —
 // caller aam keyword use kare.
 export async function aiKeyword(rawQuery: string): Promise<string | null> {
-  const key = process.env.NVIDIA_API_KEY;
+  const key = process.env.INFINITYROUTER_API_KEY;
+  const model = process.env.INFINITYROUTER_MODEL || DEFAULT_MODEL;
   const q = String(rawQuery || "").trim().slice(0, 200);
   if (!key || !q) return null;
   const hit = cache.get(q.toLowerCase());
@@ -31,7 +33,7 @@ export async function aiKeyword(rawQuery: string): Promise<string | null> {
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: MODEL,
+        model,
         temperature: 0,
         max_tokens: 60,
         messages: [

@@ -1117,8 +1117,12 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   let searchedFor=keyword;
   const matchCount=()=>pool.filter(p=>baseFilter(p)&&inRange(p)).length;
   if(normQ&&((remote.total??0)<10||matchCount()===0)){
+    // Synonym fallback bhi: "smartphone" khaali aaye to "mobile phone" /
+    // "android phone" khud try — supplier par ho to khaali kabhi nahi.
+    const synTries=[...(understood?.suggestions||[]),
+      ...(understood?.categoryHint?[understood.categoryHint]:[])];
     const tries=[...searchVariants(normQ).map(v=>[v,catName].filter(Boolean).join(" ")),
-      ...(catName?[normQ]:[])];
+      ...synTries, ...(catName?[normQ]:[])];
     for(const variant of [...new Set(tries)].filter(v=>v&&v!==keyword)){
       const alt=await searchAliExpress(variant,((effPage-1)%SEGMENT_PAGES)+1,limit,sort,false,opts.categoryId||"",country)
         .catch(()=>null);
@@ -1129,6 +1133,18 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
         searchedFor=variant;
         if(matchCount()<limit) await scanMore();
         break;
+      }
+    }
+  }
+  // Phir bhi khaali: AI keyword se ek koshish (hard query par pehle hi
+  // chala tha to dobara nahi). Fail ho to aam jawab hi jayega.
+  if(normQ&&matchCount()===0&&!understood?.hard&&(opts.offset||0)===0){
+    const ai=await aiKeyword(q).catch(()=>null);
+    if(ai&&ai!==keyword){
+      const alt=await searchAliExpress(ai,1,limit,sort,false,opts.categoryId||"",country).catch(()=>null);
+      if(alt&&alt.products.length){
+        remote=alt; pool=alt.products; scannedPages=1; keyword=ai; searchedFor=ai;
+        if(matchCount()<limit) await scanMore();
       }
     }
   }

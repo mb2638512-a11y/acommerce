@@ -22,7 +22,7 @@ export async function aiKeyword(rawQuery: string): Promise<string | null> {
   const key = process.env.INFINITYROUTER_API_KEY;
   const model = process.env.INFINITYROUTER_MODEL || DEFAULT_MODEL;
   const q = String(rawQuery || "").trim().slice(0, 200);
-  if (!key || !q) return null;
+  if (!key || !q) { console.info("[ai-search] skipped", { enabled: !!key }); return null; }
   const hit = cache.get(q.toLowerCase());
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.keyword;
   try {
@@ -51,16 +51,18 @@ export async function aiKeyword(rawQuery: string): Promise<string | null> {
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!r.ok) return null;
+    if (!r.ok) { console.warn("[ai-search] upstream fail", { model, status: r.status }); return null; }
     const d: any = await r.json().catch(() => null);
     const text = String(d?.choices?.[0]?.message?.content || "")
       .toLowerCase().replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ")
       .trim().slice(0, 80);
-    if (!text || text.split(" ").length > 6) return null;
+    if (!text || text.split(" ").length > 6) { console.warn("[ai-search] bad reply", { model }); return null; }
     if (cache.size > 500) cache.clear();
+    console.info("[ai-search] ok", { model, keyword: text });
     cache.set(q.toLowerCase(), { keyword: text, at: Date.now() });
     return text;
-  } catch {
+  } catch (e) {
+    console.warn("[ai-search] timeout/network", { model, error: String((e as any)?.name || e) });
     return null; // timeout/network: aam search chalegi
   }
 }

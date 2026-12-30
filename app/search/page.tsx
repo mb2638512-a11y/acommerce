@@ -1,6 +1,6 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import Link from "next/link"; import { useRouter, useSearchParams } from "next/navigation";
-import { Search, X, TrendingUp, Clock } from "lucide-react";
+import { Search, X, TrendingUp, Clock, SlidersHorizontal } from "lucide-react";
 import { PageHead } from "@/components/page-head"; import { Button } from "@/components/ui/button";
 import { useProductFeed, FeedGrid } from "@/components/product-feed";
 
@@ -14,6 +14,18 @@ function SearchInner(){
  const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
  const [minRating,setMinRating]=useState(0); const [minDiscount,setMinDiscount]=useState(0);
  const [freeOnly,setFreeOnly]=useState(false);
+ const [filterOpen,setFilterOpen]=useState(false);
+ const [dSort,setDSort]=useState("featured"); const [dMax,setDMax]=useState(0);
+ const [dMinP,setDMinP]=useState(0); const [dRating,setDRating]=useState(0);
+ const [dDiscount,setDDiscount]=useState(0); const [dFree,setDFree]=useState(false);
+ const openFilters=()=>{ setDSort(sort); setDMax(max); setDMinP(minP);
+  setDRating(minRating); setDDiscount(minDiscount); setDFree(freeOnly);
+  setFilterOpen(true); };
+ const applyFilters=()=>{ setSort(dSort); setMax(dMax); setMinP(dMinP);
+  setMinRating(dRating); setMinDiscount(dDiscount); setFreeOnly(dFree);
+  setFilterOpen(false); };
+ const clearFilters=()=>{ setDSort("featured"); setDMax(0); setDMinP(0);
+  setDRating(0); setDDiscount(0); setDFree(false); };
  const [recent,setRecent]=useState<string[]>([]);
  const [top,setTop]=useState<{term:string;count:number|null}[]>([]);
  useEffect(()=>{ setInput(q);
@@ -82,35 +94,70 @@ function SearchInner(){
       className="rounded-full border border-violet-100 px-3 py-1.5 text-xs font-semibold">{t}</button>)}
    </div>}</div>}
   {q&&<>
-   <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Sort results">
-    {[["featured","Best Match"],["trending","Top Sales"],["new","New Arrival"],
-      ["price-asc","Price: Low"],["price-desc","Price: High"],["rating","Top Rated"],
-      ["discount","Biggest Discount"]].map(([v,label])=>
-     <button key={v} onClick={()=>setSort(v)} className={chip(sort===v)}>{label}</button>)}
-   </div>
-   <div className="mt-2.5 bg-white border border-violet-100 rounded-2xl px-4 py-3">
-    <div className="flex items-center justify-between gap-3 text-sm font-black">
-     <span>Price range</span>
-     <span className="text-violet-700">${minP} – {max?`$${max}`:"Any"}</span>
+   <div className="mt-4 flex gap-2 items-center">
+    <div className="flex gap-2 overflow-x-auto no-scrollbar flex-1" aria-label="Sort results">
+     {[["featured","Best Match"],["trending","Top Sales"],["new","New Arrival"],
+       ["price-asc","Price: Low to High"],["price-desc","Price: High to Low"],
+       ["rating","Top Rated"],["discount","Biggest Discount"]].map(([v,label])=>
+      <button key={v} onClick={()=>setSort(v)} className={chip(sort===v)}>{label}</button>)}
     </div>
-    <label className="mt-2 flex items-center gap-2 text-xs font-bold text-zinc-500">Min
-     <input type="range" min={0} max={100} step={5} value={minP} aria-label="Minimum price"
-      onChange={e=>{const v=+e.target.value; setMinP(v); if(max&&v>max)setMax(v);}}
-      className="flex-1 accent-violet-600"/></label>
-    <label className="mt-1 flex items-center gap-2 text-xs font-bold text-zinc-500">Max
-     <input type="range" min={0} max={100} step={5} value={max||100} aria-label="Maximum price"
-      onChange={e=>{const v=+e.target.value; setMax(v>=100?0:v); if(v&&v<minP)setMinP(v);}}
-      className="flex-1 accent-violet-600"/></label>
-    <p className="text-[11px] text-zinc-400">Slide Max fully right for any price. Prices are live.</p>
+    <button onClick={openFilters} aria-haspopup="dialog"
+     className="shrink-0 h-9 px-4 rounded-full grad text-white text-sm font-black inline-flex items-center gap-1.5">
+     <SlidersHorizontal size={15}/>Filter{chips.length?` (${chips.length})`:""}</button>
    </div>
-   <div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Filters">
-    <button onClick={()=>setFreeOnly(!freeOnly)} aria-pressed={freeOnly}
-      className={chip(freeOnly)}>Free delivery</button>
-    {[0,4,4.5].map(v=><button key={v} onClick={()=>setMinRating(v)}
-      className={chip(minRating===v)}>{v?`${v}★ & up`:"Any rating"}</button>)}
-    {[0,30,50].map(v=><button key={v} onClick={()=>setMinDiscount(v)}
-      className={chip(minDiscount===v)}>{v?`${v}%+ off`:"Any discount"}</button>)}
-   </div>
+   {filterOpen&&<div className="fixed inset-0 z-50 bg-black/50" role="dialog" aria-modal="true" aria-label="Filters"
+     onClick={()=>setFilterOpen(false)}>
+    <div className="absolute inset-x-0 bottom-0 sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[420px] bg-white rounded-t-3xl sm:rounded-none max-h-[92dvh] sm:max-h-none sm:h-full overflow-y-auto p-5"
+     onClick={e=>e.stopPropagation()}>
+     <div className="flex items-center justify-between">
+      <h2 className="text-lg font-black">Filters</h2>
+      <button aria-label="Close filters" onClick={()=>setFilterOpen(false)}
+       className="p-2 text-zinc-500"><X size={20}/></button>
+     </div>
+     <h3 className="mt-5 text-sm font-black">Price</h3>
+     <div className="mt-2 flex items-center justify-between text-sm font-bold">
+      <span className="text-zinc-500">Price range</span>
+      <span className="text-violet-700">${dMinP} – {dMax?`$${dMax}`:"Any"}</span>
+     </div>
+     <label className="mt-2 flex items-center gap-2 text-xs font-bold text-zinc-500">Min
+      <input type="range" min={0} max={100} step={5} value={dMinP} aria-label="Minimum price"
+       onChange={e=>{const v=+e.target.value; setDMinP(v); if(dMax&&v>dMax)setDMax(v);}}
+       className="flex-1 accent-violet-600"/></label>
+     <label className="mt-1 flex items-center gap-2 text-xs font-bold text-zinc-500">Max
+      <input type="range" min={0} max={100} step={5} value={dMax||100} aria-label="Maximum price"
+       onChange={e=>{const v=+e.target.value; setDMax(v>=100?0:v); if(v&&v<dMinP)setDMinP(v);}}
+       className="flex-1 accent-violet-600"/></label>
+     <div className="mt-2 flex gap-2 flex-wrap">
+      {[0,5,10,20,50].map(v=><button key={v} onClick={()=>setDMax(v)}
+       className={chip(dMax===v)}>{v?`Under $${v}`:"Any price"}</button>)}
+     </div>
+     <div className="mt-3 grid grid-cols-2 gap-2">
+      <button onClick={()=>setDSort("price-asc")} className={chip(dSort==="price-asc")}>
+       Price: Low to High</button>
+      <button onClick={()=>setDSort("price-desc")} className={chip(dSort==="price-desc")}>
+       Price: High to Low</button>
+     </div>
+     <h3 className="mt-6 text-sm font-black">Rating</h3>
+     <div className="mt-2 flex gap-2 flex-wrap">
+      {[0,4,4.5].map(v=><button key={v} onClick={()=>setDRating(v)}
+       className={chip(dRating===v)}>{v?`${v}★ & up`:"Any rating"}</button>)}
+     </div>
+     <h3 className="mt-6 text-sm font-black">Delivery</h3>
+     <div className="mt-2"><button onClick={()=>setDFree(!dFree)} aria-pressed={dFree}
+       className={chip(dFree)}>Free delivery</button></div>
+     <h3 className="mt-6 text-sm font-black">Discount</h3>
+     <div className="mt-2 flex gap-2 flex-wrap">
+      {[0,30,50].map(v=><button key={v} onClick={()=>setDDiscount(v)}
+       className={chip(dDiscount===v)}>{v?`${v}%+ off`:"Any discount"}</button>)}
+     </div>
+     <div className="mt-8 flex gap-2 pb-2">
+      <button onClick={clearFilters}
+       className="flex-1 h-11 rounded-full border border-violet-200 text-sm font-black">Clear</button>
+      <button onClick={applyFilters}
+       className="flex-[2] h-11 rounded-full grad text-white text-sm font-black">Apply filters</button>
+     </div>
+    </div>
+   </div>}
    {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
     {chips.map(c=><button key={c.label} onClick={c.clear}
       className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">

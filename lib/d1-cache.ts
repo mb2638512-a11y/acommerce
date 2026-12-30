@@ -65,7 +65,7 @@ export function cacheKey(req: Request): string {
   // v4: currency guard se gir kar 1-2 products walay khaali page cache
   // se saaf (v3 mein PKR row ajnabi samajh kar gir jati thi) — nayi
   // key, purana khaali jawab kabhi nahi.
-  return `v8:${u.pathname}${qs ? `?${qs}` : ""}`;
+  return `v9:${u.pathname}${qs ? `?${qs}` : ""}`;
 }
 
 // Cron warm: umar jo bhi ho, fresh la kar D1 mein save karo.
@@ -97,11 +97,13 @@ function remember(key: string, at: number, json: string) {
 
 // Wapas short error code ya null — live debug header ke liye, secret kabhi nahi.
 async function store(db: any, key: string, produced: Produced): Promise<string | null> {
-  // Khaali list bhi save hoti hai (tombstone): warna seed har dafa
-  // wapas aata aur asal "koi result nahi" kabhi pakka na hota.
+  // Khaali list KABHI save nahi (2026-12-30 smartphone bug): supplier
+  // hiccup ka khaali jawab tombstone ban kar asal search ko khaali
+  // dikhata tha. Khaali aaye to agli call fresh try karegi.
   const emptyList = Array.isArray((produced.body as any)?.products) &&
     (produced.body as any).products.length === 0;
-  if (produced.cacheable === false && !emptyList) return "not-cacheable";
+  if (emptyList) return "empty-not-cached";
+  if (produced.cacheable === false) return "not-cacheable";
   if ((produced.status ?? 200) !== 200) return "bad-status";
   const json = JSON.stringify(produced.body);
   if (!json || json.length > MAX_JSON_BYTES) return "too-big";
@@ -149,8 +151,8 @@ async function findSeed(db: any, req: Request): Promise<string | null> {
     const country = countryFromRequest(req);
     const limit = Math.min(20, Math.max(1, Number(u.searchParams.get("limit") || 10) || 10));
     const rows = await db.prepare(
-      "SELECT key, json, updated_at FROM api_cache WHERE key LIKE 'v8:/api/products%' " +
-      "OR key LIKE 'v8:/api/home%' ORDER BY updated_at DESC LIMIT 40").all()
+      "SELECT key, json, updated_at FROM api_cache WHERE key LIKE 'v9:/api/products%' " +
+      "OR key LIKE 'v9:/api/home%' ORDER BY updated_at DESC LIMIT 40").all()
       .then((r: any) => r?.results || []).catch(() => []);
     const wantDisc = Number(u.searchParams.get("minDiscount") || 0) > 0;
     const scored = rows.map((row: any) => {

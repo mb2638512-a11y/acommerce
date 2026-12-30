@@ -1,4 +1,4 @@
-// Museshop service worker v6 — organized cache system (Boss order):
+// Museshop service worker v8 (app 1.1.0) — organized cache system (Boss order):
 // Har data type ka ALAG cache, har ek ki apni expiry + size hadd.
 // App khulte hi cached foran dikhta hai, fresh seconds mein peeche
 // sync ho kar purani entry REPLACE kar deta hai. Expired entry khud
@@ -7,7 +7,7 @@
 // - Navigation NETWORK-FIRST (taza HTML + usi deploy ke assets),
 //   timeout/offline par cached copy ya /offline.
 // - Checkout/order/payment API kabhi cache nahi.
-const VERSION = "v7";
+const VERSION = "v8";
 const CACHES = {
   shell:      { name: `museshop-shell-${VERSION}`,      max: 60,  hardMs: 7 * 86_400_000 },
   products:   { name: `museshop-products-${VERSION}`,   max: 80,  softMs: 30_000,      hardMs: 6 * 3_600_000 },
@@ -20,9 +20,11 @@ const NAV_TIMEOUT_MS = 1500;
 const STAMP = "x-ms-cached-at";
 
 self.addEventListener("install", (e) => {
+  // Naya version khud activate nahi hota: pehle user ko update patti
+  // dikhti hai, wo Update dabaye to SKIP_WAITING se activate + reload.
+  // Pehli dafa install par koi purana controller nahi, khud chal jata hai.
   e.waitUntil(caches.open(CACHES.shell.name)
-    .then((c) => c.addAll(["/offline", "/icon.svg"]).catch(() => {}))
-    .then(() => self.skipWaiting()));
+    .then((c) => c.addAll(["/offline", "/icon.svg"]).catch(() => {})));
 });
 self.addEventListener("activate", (e) => {
   // Naya version: purane saaray cache delete, sirf current organized set.

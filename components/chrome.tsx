@@ -1,5 +1,5 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
-import { ArrowUp, Moon, Sun, X, Scale, WifiOff, ShoppingCart } from "lucide-react";
+import { ArrowUp, Moon, Sun, X, Scale, WifiOff, ShoppingCart, RefreshCw } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useStore } from "./store"; import { startCacheSync } from "@/lib/cache-sync"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
@@ -28,6 +28,8 @@ export function Chrome(){
  const [offline,setOffline]=useState(false);
  const [openCompare,setOpenCompare]=useState(false);
  const [cartRemind,setCartRemind]=useState(false);
+ const [updateReady,setUpdateReady]=useState(false);
+ const [waitingWorker,setWaitingWorker]=useState<any>(null);
  // Cart chhoda ho to wapas aane par ek dafa naram yaad-dihani — sirf
  // local, koi notification/spam nahi: cart 30 minute se purana ho,
  // pichli reminder ko 3 din ho gaye hon, aur session mein ek hi dafa.
@@ -76,9 +78,14 @@ export function Chrome(){
        window.location.reload(); });
      navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"})
        .then(reg=>{ const check=()=>reg.update().catch(()=>{});
+         // Naya version tayyar ho to update patti dikhao, user Update
+         // dabaye tabhi activate + reload — beech kaam mein zabardasti nahi.
+         const offer=(w:any)=>{ if(w&&navigator.serviceWorker.controller){
+           setWaitingWorker(w); setUpdateReady(true); } };
+         offer(reg.waiting);
          check();
          // Deploy din mein kabhi bhi ho: har minute + tab wapas aane par
-         // update check, naya SW mile to khud activate + reload upar se.
+         // update check, naya version mile to patti aa jayegi.
          setInterval(check,60_000);
          document.addEventListener("visibilitychange",()=>{
            if(document.visibilityState==="visible") check(); });
@@ -86,8 +93,7 @@ export function Chrome(){
          reg.addEventListener("updatefound",()=>{
            const nw=reg.installing;
            nw?.addEventListener("statechange",()=>{
-             if(nw.state==="installed"&&navigator.serviceWorker.controller)
-               nw.postMessage("SKIP_WAITING"); }); }); })
+             if(nw.state==="installed") offer(nw); }); }); })
        .catch(()=>{}); }
    return ()=>{ window.removeEventListener("scroll",onScroll);
      window.removeEventListener("beforeinstallprompt",onInstall);
@@ -99,6 +105,19 @@ export function Chrome(){
  return <>
   {offline&&<div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-zinc-900 text-white text-xs font-bold rounded-full px-4 py-2 inline-flex items-center gap-2 shadow-2xl">
    <WifiOff size={14}/>You are offline. Saved pages still work.</div>}
+  {updateReady&&<div className="fixed top-16 left-1/2 -translate-x-1/2 z-[61] bg-zinc-900 text-white rounded-full pl-4 pr-2 py-2 flex items-center gap-3 shadow-2xl max-w-[92vw]"
+   role="status" aria-label="Update available">
+   <span className="text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+    <RefreshCw size={15}/>New version available</span>
+   <button onClick={()=>{ setUpdateReady(false);
+     try{ Object.keys(sessionStorage).filter(k=>k.startsWith("ms-feed:")||k==="ms-home")
+       .forEach(k=>sessionStorage.removeItem(k)); }catch{}
+     if(waitingWorker) waitingWorker.postMessage("SKIP_WAITING");
+     else window.location.reload(); }}
+    className="grad rounded-full px-4 h-8 text-sm font-black shrink-0">Update</button>
+   <button aria-label="Dismiss update" onClick={()=>setUpdateReady(false)}
+    className="p-1 shrink-0"><X size={16}/></button>
+  </div>}
   {isInstallOwner&&installEvt&&!installHidden&&!path.startsWith("/product")&&!path.startsWith("/checkout")&&
    <div className="mx-auto max-w-7xl px-3 sm:px-6 pb-24 md:pb-8">
     <div className="install-card flex items-center gap-3 rounded-3xl border border-violet-100 bg-white p-3.5 shadow-lg shadow-violet-600/5">

@@ -10,7 +10,7 @@ export type FreightRecord = {
   service?: string; minDays?: number | null; maxDays?: number | null;
   source: string; checkedAt: number;
 };
-export const FREIGHT_TTL_MS = 7 * 24 * 3600_000;
+export const FREIGHT_TTL_MS = 24 * 3600_000; // 1 din: delivery fee fresh rahe, checkout par phir bhi recheck
 const mem = new Map<string, FreightRecord>();
 const keyOf = (pid: string, country: string) => `${pid}|${country}`;
 let tableReady: Promise<boolean> | null = null;

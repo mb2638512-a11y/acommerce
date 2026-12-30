@@ -26,12 +26,23 @@ export function StoreProvider({children}:{children:React.ReactNode}){
    // Purana manual selector wala save saaf — ab mulk sirf backend se.
    try{ localStorage.removeItem("ms-country");
      document.cookie="ms_country=; path=/; max-age=0; samesite=lax"; }catch{}
-   fetch("/api/locale").then(r=>r.json()).then(d=>{
+   // Currency real-time auto: rate har 5 minute + tab wapas aane par
+   // fresh; qeemat khud naye rate se badal jati hai (fmt fx se banta hai).
+   // Checkout par final USD wahi jo us waqt ka rate dikha raha hai.
+   const loadLocale=()=>fetch("/api/locale",{cache:"no-store"}).then(r=>r.json()).then(d=>{
      if(!isSupportedCountry(d.country)) return;
      setCountryState(d.country);
      setFx({rate:typeof d.rate==="number"&&d.rate>0?d.rate:null,
        date:d.rateDate||null,stale:!!d.rateStale});
    }).catch(()=>{});
+   loadLocale();
+   const id=setInterval(loadLocale,5*60_000);
+   const onVis=()=>{ if(document.visibilityState==="visible") loadLocale(); };
+   document.addEventListener("visibilitychange",onVis);
+   window.addEventListener("focus",loadLocale);
+   return ()=>{ clearInterval(id);
+     document.removeEventListener("visibilitychange",onVis);
+     window.removeEventListener("focus",loadLocale); };
  },[]);
  const fmt=(cents:number)=>{
    if(info.currency==="USD"||!fx.rate) return money(cents);

@@ -50,6 +50,10 @@ function HomeInner(){
  const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
  const nextOffsetRef=useRef(20); const queryKeyRef=useRef("");
  const seenRef=useRef(new Set<string>()); const totalRef=useRef(0);
+ // Finite tab/personal feed khatam ho to general feed jud jata hai —
+ // scroll tab tak nahi rukta jab tak asal catalog baaki hai.
+ const phaseRef=useRef<"main"|"general">("main"); const mainDoneRef=useRef(false);
+ const generalOffsetRef=useRef(0);
  const prefetchRef=useRef<{key:string;offset:number;promise:Promise<any>}|null>(null);
  const inflightRef=useRef(new Map<string,Promise<any>>());
  const pageCacheRef=useRef(new Map<string,{at:number;data:any}>());
@@ -68,15 +72,18 @@ function HomeInner(){
  const brands=useMemo(()=>[...new Set(products.map((p:any)=>p.brand).filter(Boolean))].slice(0,12),[products]);
  const shownProducts=useMemo(()=>brand?products.filter((p:any)=>p.brand===brand):products,[products,brand]);
  const paramsKey=[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching?1:0,personalized?personal!.keyword:""].join("|");
- const buildUrl=useCallback((offset:number)=>{
+ const buildUrl=useCallback((offset:number,general=false)=>{
+  if(general) return `/api/products?q=&category=&categoryId=&sort=featured&maxPrice=0&minPrice=0&minRating=0&minDiscount=0&limit=${PAGE_SIZE}&offset=${offset}`;
   const mr=!searching&&feed==="fast"?Math.max(minRating,4.5):minRating;
   const feedQ=personalized?personal!.keyword:q;
   return `/api/products?q=${encodeURIComponent(feedQ)}&category=${encodeURIComponent(cat)}&categoryId=${catId}&sort=${effSort}&maxPrice=${effMax}&minPrice=${minP}&minRating=${mr}&minDiscount=${effMinDiscount}&limit=${PAGE_SIZE}&offset=${offset}`;
  },[q,cat,catId,effSort,effMax,minP,minRating,effMinDiscount,feed,searching,PAGE_SIZE,personalized,personal]);
- // Ek hi URL ki duplicate call kabhi nahi; 60s memory cache se foran jawab.
+ // General feed sirf home tabs par (search/category ka asal end real hai).
+ const canGeneral=!searching&&!imgResults;
+ // Ek hi URL ki duplicate call kabhi nahi; 30s memory cache se foran jawab.
  const fetchPage=useCallback((url:string)=>{
   const hit=pageCacheRef.current.get(url);
-  if(hit&&Date.now()-hit.at<60_000) return Promise.resolve(hit.data);
+  if(hit&&Date.now()-hit.at<30_000) return Promise.resolve(hit.data);
   const flying=inflightRef.current.get(url);
   if(flying) return flying;
   // 10s timeout: slow net par skeleton hamesha nahi phansta — fail par
@@ -92,7 +99,7 @@ function HomeInner(){
   // Data Saver: prefetch band, net sirf scroll par kharch ho.
   if(!more||dataSaver) { prefetchRef.current=null; return; }
   if(prefetchRef.current?.key===key&&prefetchRef.current.offset===offset) return;
-  const promise=fetchPage(buildUrl(offset)).catch(()=>null);
+  const promise=fetchPage(buildUrl(offset,phaseRef.current==="general"||mainDoneRef.current)).catch(()=>null);
   prefetchRef.current={key,offset,promise};
  },[buildUrl,fetchPage,dataSaver]);
  const applyPage=useCallback((d:any,append:boolean,fromCache=false)=>{
@@ -106,19 +113,27 @@ function HomeInner(){
   if(typeof d.total==="number") totalRef.current=d.total;
   // Cache ka purana hasMore=false feed band nahi karega: khatam sirf
   // fresh API jawab se pakka hota hai. Total baaki ho to hasMore true.
-  const more=fromCache?true:(!!d.hasMore||(totalRef.current>0&&no<totalRef.current));
+  let more=fromCache?true:(!!d.hasMore||(totalRef.current>0&&no<totalRef.current));
+  // Finite tab/personal feed khatam, lekin general catalog baaki hai:
+  // exhausted NAHI — agla load general feed se judega.
+  if(!more&&!fromCache&&canGeneral&&phaseRef.current==="main"){
+   mainDoneRef.current=true; more=true;
+  }
   setHasMore(more); hasMoreRef.current=more;
   setExhausted(!fromCache&&!more);
   if(d.categories?.length) setCats(d.categories);
   return {nextOffset:no,hasMore:more,fresh:fresh.length};
- },[PAGE_SIZE,personalized,personal]);
+ },[PAGE_SIZE,personalized,personal,canGeneral]);
  useEffect(()=>{
   if(!personalReady) return; // local interests pehle, phir feed — double load nahi
   const key=paramsKey; queryKeyRef.current=key; prefetchRef.current=null;
+  phaseRef.current="main"; mainDoneRef.current=false; generalOffsetRef.current=0;
   setLoadMoreErr(false);
   // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
   let cached:any=null;
-  try{ cached=JSON.parse(sessionStorage.getItem(`ms-feed:${key}`)||"null"); }catch{}
+  try{ cached=JSON.parse(sessionStorage.getItem(`ms-feed:${key}`)||"null");
+   // Session cache sirf 60s tak: purana rate/design atka na rahe.
+   if(cached&&Date.now()-(cached.at||0)>60_000) cached=null; }catch{}
   if(cached?.products?.length){
    const r=applyPage(cached,false,true); setLoading(false); setLoadErr(false);
    prefetchNext(key,r.nextOffset,r.hasMore);
@@ -132,7 +147,7 @@ function HomeInner(){
     if(!(d.products||[]).length&&cached?.products?.length){ setLoading(false); return; }
     const r=applyPage(d,false); setLoading(false); setLoadErr(false); setSettledKey(key);
     try{ sessionStorage.setItem(`ms-feed:${key}`,JSON.stringify(
-     {products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
+     {at:Date.now(),products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
       hasMore:r.hasMore,total:d.total,categories:d.categories||[]})); }catch{}
     // Pehla page duplicate/filter se kam reh gaya aur aage aur hai to
     // aglay pages khud lao, rukna nahi.
@@ -154,15 +169,22 @@ function HomeInner(){
    // mein hai, purani products closure par bharosa nahi.
    let got=0;
    for(let attempt=0;attempt<25;attempt++){
-    const offset=nextOffsetRef.current;
+    // Main (finite) feed khatam: general feed par switch, offset 0 se.
+    if(mainDoneRef.current&&phaseRef.current==="main"){
+     phaseRef.current="general"; generalOffsetRef.current=0;
+     nextOffsetRef.current=0; setNextOffset(0); totalRef.current=0;
+    }
+    const general=phaseRef.current==="general";
+    const offset=general?generalOffsetRef.current:nextOffsetRef.current;
     const pre=prefetchRef.current;
     const d=(pre&&pre.key===key&&pre.offset===offset)
-     ? await pre.promise : await fetchPage(buildUrl(offset));
+     ? await pre.promise : await fetchPage(buildUrl(offset,general));
     if(!d) throw new Error("load");
     if(queryKeyRef.current!==key) return;
     const r=applyPage(d,true);
     got+=r.fresh;
-    prefetchNext(key,r.nextOffset,r.hasMore);
+    if(general) generalOffsetRef.current=r.nextOffset;
+    prefetchNext(key,general?generalOffsetRef.current:r.nextOffset,r.hasMore);
     if(!r.hasMore||got>=PAGE_SIZE||r.nextOffset<=offset) break;
    }
   }catch{ if(queryKeyRef.current===key) setLoadMoreErr(true); }
@@ -185,9 +207,9 @@ function HomeInner(){
  },[loading,loadingMore,hasMore,loadMoreErr,imgResults,products.length,shownProducts.length,loadMore,dataSaver]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
-   if(cachedHome) setHome(cachedHome); }catch{}
+   if(cachedHome&&Date.now()-(cachedHome.at||0)<60_000) setHome(cachedHome.data); }catch{}
   const loadHome=()=>fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
-   try{ sessionStorage.setItem("ms-home",JSON.stringify(d)); }catch{} }).catch(()=>{});
+   try{ sessionStorage.setItem("ms-home",JSON.stringify({at:Date.now(),data:d})); }catch{} }).catch(()=>{});
   // Products pehle, sections baad mein — khaas kar slow net par.
   const idle=(window as any).requestIdleCallback;
   if(idle) idle(loadHome,{timeout:dataSaver?2500:1200}); else setTimeout(loadHome,dataSaver?900:0);

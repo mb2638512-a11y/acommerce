@@ -56,12 +56,12 @@ function indexProducts(list:Product[]){
   while(productIndex.size>PRODUCT_INDEX_MAX)
     productIndex.delete(productIndex.keys().next().value as string);
 }
-export const AUTO_SYNC = { productPageSeconds: 60, categoriesSeconds: 60*60, frontendSeconds: 60 } as const;
+export const AUTO_SYNC = { productPageSeconds: 30, categoriesSeconds: 300, frontendSeconds: 30 } as const;
 const PAGE_TTL = AUTO_SYNC.productPageSeconds*1000, PAGE_CACHE_MAX = 120;
-// Stale-while-revalidate: fresh 60s, phir 10 min tak purana cache foran
+// Stale-while-revalidate: fresh 30s, phir 3 min tak purana cache foran
 // do aur background mein refresh karo; supplier error/429 par bhi purana
 // cache hi chalega taake store kabhi khaali na dikhe.
-const PAGE_STALE_MS = 24*60*60*1000; // purana cache 24h tak foran, fresh peeche
+const PAGE_STALE_MS = 3*60*1000; // 3 min tak stale foran + fresh peeche; us se purana synchronous fresh, fail par stale fallback
 const inflight = new Map<string,Promise<RemotePage>>();
 let lastStatus: SourceStatus = {supplier:"aliexpress",connected:false,products:0,priced:0,error:"AliExpress keys not saved yet"};
 let lastSyncedAt: string|null = null;

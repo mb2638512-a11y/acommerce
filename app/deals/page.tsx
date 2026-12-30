@@ -38,6 +38,7 @@ function DealsInner(){
  const [hasMore,setHasMore]=useState(false); const [errMore,setErrMore]=useState(false);
  const [countdown,setCountdown]=useState("");
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
+ const phaseRef=useRef(0); // 0=chuna band/cat/search, 1=saari deals (finite ho to aage jud jaye)
  const busyRef=useRef(false); const keyRef=useRef("");
  const seenRef=useRef(new Set<string>()); const emptyStreakRef=useRef(0);
  const sentinelRef=useRef<HTMLDivElement>(null);
@@ -58,13 +59,15 @@ function DealsInner(){
   }).catch(()=>{});
   try{ setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
 
- const url=(offset:number)=>`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&minDiscount=${band?band.min:1}&maxDiscount=${band?band.max:0}&limit=${PAGE}&offset=${offset}`;
+ const url=(offset:number)=>phaseRef.current===1
+  ?`/api/products?q=&category=&sort=discount&minDiscount=1&maxDiscount=0&limit=${PAGE}&offset=${offset}`
+  :`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&minDiscount=${band?band.min:1}&maxDiscount=${band?band.max:0}&limit=${PAGE}&offset=${offset}`;
  const totalRef=useRef(0); const errMoreRef=useRef(false);
  const load=useCallback(async(append:boolean)=>{
   const key=`${band?`${band.min}-${band.max}`:"all"}|${sort}|${cat}|${q}`; keyRef.current=key;
   if(busyRef.current) return; busyRef.current=true;
   if(append) setLoadingMore(true); else { setLoading(true); setErr(false);
-   offsetRef.current=0; seenRef.current=new Set(); emptyStreakRef.current=0; }
+   offsetRef.current=0; seenRef.current=new Set(); emptyStreakRef.current=0; phaseRef.current=0; }
   errMoreRef.current=false; setErrMore(false);
   try{
    // Duplicate/filter se page kam reh jaye to aglay pages khud lao,
@@ -99,7 +102,15 @@ function DealsInner(){
       .filter((c:string)=>c&&c!=="Museshop")])].sort());
     const next=d.nextOffset??(beforeOffset+PAGE);
     offsetRef.current=next;
-    const more=!!d.hasMore||(totalRef.current>0&&next<totalRef.current);
+    let more=!!d.hasMore||(totalRef.current>0&&next<totalRef.current);
+    // Chuna band/category/search finite khatam: saari deals aage jod do,
+    // scroll na ruke jab tak asal deals baaki hain.
+    if(!more&&phaseRef.current===0&&(band||cat||q)){
+     phaseRef.current=1; offsetRef.current=0; totalRef.current=0; more=true;
+     hasMoreRef.current=true; setHasMore(true);
+     if(got>=PAGE) break;
+     continue;
+    }
     hasMoreRef.current=more; setHasMore(more);
     if(!more||got>=PAGE||next<=beforeOffset) break;
    }

@@ -1,6 +1,6 @@
 // Asal exchange rate (USD base) — display conversion ke liye.
 // Source: open.er-api.com (free, key nahi, roz update, 160+ currencies).
-// Rate cache 6 ghante; fetch fail ho to purana rate "stale" label ke sath,
+// Rate cache 15 minute; fetch fail ho to purana rate "stale" label ke sath,
 // rate kabhi mila hi na ho to null — UI phir USD dikhata hai, andaza rate
 // kabhi nahi banta. Checkout hamesha USD base par hota hai.
 export type FxRate = {
@@ -12,7 +12,7 @@ export type FxRate = {
 
 let cache: { rates: Record<string, number>; date: string; at: number } | null = null;
 let inflight: Promise<void> | null = null;
-const FRESH_MS = 6 * 60 * 60 * 1000;
+const FRESH_MS = 15 * 60 * 1000; // 15 minute check (muft source roz update karta hai, naya rate aate hi pakad lega)
 
 async function refresh(): Promise<void> {
   if (inflight) return inflight;

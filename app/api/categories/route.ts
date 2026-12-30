@@ -29,7 +29,7 @@ export async function GET(req:Request){
     return n.includes(q)||tokens.every(t=>n.includes(t)); }):scoped;
   return NextResponse.json({categories:filtered.slice(offset,offset+limit),
     total:filtered.length,allCategories:total,deep:!!deep,syncing:!!syncing,topCategories:topTotal||0,
-    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:total,lastSyncAt:lastSyncAt||null,complete:!!complete,pendingExpand:pendingExpand||0,autoSyncSeconds:3600,
+    connected,error,limit,offset,hasMore:offset+limit<filtered.length,storageCategories:total,lastSyncAt:lastSyncAt||null,complete:!!complete,pendingExpand:pendingExpand||0,autoSyncSeconds:300,
     syncDebug:syncDebug||null,
     // ?debug=1&id=3 — teeno param modes ka raw count/error (secret kabhi nahi)
     ...(debug?{debug:await debugCategoryModes((u.searchParams.get("id")||"3").slice(0,30)).catch(()=>null)}:{})},{headers:{"Cache-Control":"no-store"}});

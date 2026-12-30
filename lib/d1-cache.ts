@@ -1,7 +1,7 @@
 // D1 shared cache sirf public GET list/home ke liye.
 // workers.dev par caches.default persist nahi hota, is liye jawab D1 table
 // api_cache mein rakha jata hai — har isolate/visitor ko wahi milta hai.
-// 10 minute se purana na ho to foran wahi jawab, fresh peeche waitUntil se.
+// 30s fresh, 3 minute tak stale foran + fresh peeche waitUntil se; us se purana synchronous fresh.
 // Khaali/error jawab cache nahi hota. Detail/admin/checkout/order yahan
 // kabhi nahi aate. D1 fail ho to seedha producer (supplier) fallback.
 // Qeemat cache mein purani ho sakti hai; order par server live verify karta hai.
@@ -11,11 +11,11 @@ import { countryFromRequest } from "./countries";
 type Produced = { body: unknown; status?: number; cacheable?: boolean };
 
 const CLIENT_HEADERS = {
-  "Cache-Control": "public, max-age=30, s-maxage=120, stale-while-revalidate=600",
+  "Cache-Control": "public, max-age=15, s-maxage=60, stale-while-revalidate=180",
   "Content-Type": "application/json",
 };
-const FRESH_MS = 60_000; // is se naya: D1-HIT, refresh bhi nahi
-const MAX_AGE_MS = 600_000; // 10 minute: is se purana foran nahi, supplier se naya
+const FRESH_MS = 30_000; // is se naya: D1-HIT, refresh bhi nahi
+const MAX_AGE_MS = 180_000; // 3 minute: is se purana foran nahi, supplier se naya (fail ho to stale fallback)
 const MAX_JSON_BYTES = 262_144;
 
 let tableReady: Promise<boolean> | null = null;
@@ -180,7 +180,7 @@ export async function d1CachedJson(
     }
   } catch { err = err || "select-fail"; db = db || null; }
 
-  // D1 na mile lekin memory mein 10 minute ke andar ka jawab ho to wahi.
+  // D1 na mile lekin memory mein 3 minute ke andar ka jawab ho to wahi.
   if (!db && mem && now - mem.at < MAX_AGE_MS) {
     refreshInBackground(null, key, produce);
     return respond(mem.json, "D1-STALE", 200, err, startedAt);

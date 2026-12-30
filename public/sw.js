@@ -1,14 +1,16 @@
-// Museshop service worker v3 — deploy ke baad purana HTML kabhi nahi:
+// Museshop service worker v4 — deploy ke baad purana HTML kabhi nahi:
 // - Navigation NETWORK-FIRST: hamesha taza HTML (uske hashed CSS/JS ke sath).
 //   Purana cached shell naye deploy ke baad gayab CSS mangta tha -> plain HTML.
 //   Sirf offline/timeout par cached copy ya /offline.
 // - /_next/static/ hashed assets cache-first (naam mein hash hai, badalte nahi),
 //   purane version ke caches activate par saaf.
-// - /api/products (list) + /api/home: cache-first, peeche fresh; offline par
-//   cached products. Qeemat order par server dobara verify karta hai.
+// - Data API (products list/home/categories/locale): NETWORK-FIRST —
+//   qeemat/currency/delivery hamesha backend se fresh, purana cache rate
+//   kabhi pehla jawab nahi. Sirf slow/offline (2.5s timeout) par cached
+//   copy, aur network jawab cache update kar deta hai.
 // - Product images runtime cache (cap ke sath).
 // - Checkout/order/payment API kabhi cache nahi.
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL = `museshop-shell-${VERSION}`;
 const DATA = `museshop-data-${VERSION}`;
 const IMG = `museshop-img-${VERSION}`;
@@ -37,15 +39,21 @@ async function trim(cacheName, max) {
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
 }
-// Cache se foran, network se peeche update (stale-while-revalidate) — sirf data ke liye.
-async function swr(request, cacheName) {
+// Data: network pehle (fresh qeemat), 2.5s se zyada lage ya offline ho
+// to cached copy — slow net par store atka bhi nahi, purana rate aam
+// halat mein dikhta bhi nahi.
+async function networkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(request);
   const network = fetch(request).then((res) => {
     if (res.ok) cache.put(request, res.clone());
     return res;
-  }).catch(() => hit);
-  return hit || network;
+  });
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
+  const fresh = await Promise.race([network.catch(() => null), timeout]);
+  if (fresh) return fresh;
+  const hit = await cache.match(request);
+  if (hit) { network.catch(() => {}); return hit; }
+  return network;
 }
 // Navigation: network pehle (taza HTML + usi deploy ke assets), timeout/offline
 // par is page ki aakhri copy, warna offline page. Copy sirf fallback hai,
@@ -70,9 +78,10 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
 
   // Product list/home data: cached pehle, fresh peeche. Detail (id=) live rehta hai.
-  if (url.pathname === "/api/home" ||
+  if (url.pathname === "/api/home" || url.pathname === "/api/categories" ||
+      url.pathname === "/api/locale" ||
       (url.pathname === "/api/products" && !url.searchParams.has("id"))) {
-    e.respondWith(swr(e.request, DATA));
+    e.respondWith(networkFirst(e.request, DATA));
     return;
   }
   if (url.pathname.startsWith("/api/")) return;

@@ -46,11 +46,24 @@ export function Chrome(){
      let reloading=false;
      navigator.serviceWorker.addEventListener("controllerchange",()=>{
        if(reloading) return; reloading=true;
-       try{ if(sessionStorage.getItem("ms-sw-reloaded")) return;
-         sessionStorage.setItem("ms-sw-reloaded","1"); }catch{}
+       // Naya version aate hi khud reload — user ko refresh na karna pade.
+       // Session feed cache bhi saaf, warna purana rate/design atka rahe.
+       // Loop bachao: 15s ke andar dobara reload nahi.
+       try{ const last=Number(sessionStorage.getItem("ms-sw-reloaded")||0);
+         if(Date.now()-last<15_000) return;
+         sessionStorage.setItem("ms-sw-reloaded",String(Date.now()));
+         Object.keys(sessionStorage).filter(k=>k.startsWith("ms-feed:")||k==="ms-home")
+           .forEach(k=>sessionStorage.removeItem(k)); }catch{}
        window.location.reload(); });
      navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"})
-       .then(reg=>{ reg.update().catch(()=>{});
+       .then(reg=>{ const check=()=>reg.update().catch(()=>{});
+         check();
+         // Deploy din mein kabhi bhi ho: har minute + tab wapas aane par
+         // update check, naya SW mile to khud activate + reload upar se.
+         setInterval(check,60_000);
+         document.addEventListener("visibilitychange",()=>{
+           if(document.visibilityState==="visible") check(); });
+         window.addEventListener("focus",check);
          reg.addEventListener("updatefound",()=>{
            const nw=reg.installing;
            nw?.addEventListener("statechange",()=>{

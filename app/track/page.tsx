@@ -1,6 +1,6 @@
 "use client"; import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation"; import Link from "next/link";
-import { PackageSearch, Copy, Check, Truck, RotateCcw, HelpCircle, RefreshCw } from "lucide-react";
+import { PackageSearch, Copy, Check, Truck, RotateCcw, HelpCircle, RefreshCw, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { thumb } from "@/lib/utils";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 
@@ -59,6 +59,9 @@ function TrackInner(){
  const reorder=(items:any[])=>{ items.forEach((i:any)=>add?.(i,i.qty));
   toast?.("Added to cart"); };
  const stepIdx=STEPS.findIndex(x=>x[0]===o?.status);
+ // Buy again: puranay orders ke asal items, duplicate hata kar.
+ const buyAgain=[...new Map(mine.flatMap((m:any)=>m.items||[])
+   .filter((i:any)=>i.id).map((i:any)=>[i.id+"|"+(i.skuId||""),i])).values()].slice(0,10);
 
  return <div className="pb-4 max-w-2xl mx-auto">
   <PageHead title="Track your order"
@@ -93,6 +96,24 @@ function TrackInner(){
        className="text-xs font-black text-violet-700 underline shrink-0"
        onClick={()=>reorder(m.items)}>Reorder</button>}
      </div>)}
+    </div></div>}
+
+   {buyAgain.length>0&&<div className="mt-5 border-t pt-4">
+    <h2 className="font-black text-sm">Buy again</h2>
+    <p className="text-xs text-zinc-500 mt-0.5">From your previous orders on this device. Price is checked live at checkout.</p>
+    <div className="mt-2.5 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+     {buyAgain.map((i:any)=><div key={i.id+"|"+(i.skuId||"")}
+       className="shrink-0 w-32 border border-violet-50 rounded-2xl p-2">
+       <Link href={`/product/${i.id}`}>
+        <img src={thumb(i.imageUrl,350)} alt={i.name} loading="lazy" decoding="async"
+         className="w-full aspect-square object-cover rounded-xl bg-zinc-50"/>
+        <span className="block mt-1 text-[11px] font-medium line-clamp-2">{i.name}</span>
+        <span className="block text-xs font-black text-rose-600">{fmt(i.priceCents)}</span>
+       </Link>
+       <Button size="sm" className="mt-1.5 w-full"
+        onClick={()=>{ add?.(i,1); toast?.("Added to cart"); }}>
+        <ShoppingCart size={13}/>Add</Button>
+      </div>)}
     </div></div>}
 
    {o&&<div className="mt-5 border-t pt-4">

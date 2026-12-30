@@ -1,7 +1,11 @@
-"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet } from "lucide-react";
+"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet, TicketPercent, X } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
-export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [quote,setQuote]=useState<any>(null); const [quoteLoading,setQuoteLoading]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
+export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [quote,setQuote]=useState<any>(null); const [quoteLoading,setQuoteLoading]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({}); const [coupons,setCoupons]=useState<any[]>([]);
  useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
+ // Coupon finder: asal active coupons, behtreen khud suggest.
+ useEffect(()=>{ fetch("/api/coupons").then(r=>r.json())
+   .then(d=>{ if(Array.isArray(d.coupons)) setCoupons(
+     [...d.coupons].sort((a:any,b:any)=>b.percent-a.percent)); }).catch(()=>{}); },[]);
  useEffect(()=>{ setF(prev=>prev.country===country?prev:{...prev,country}); },[country]);
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
   if(code){ setF(prev=>({...prev,coupon:code}));
@@ -68,11 +72,19 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
      setCart([]);}else{setErr(d.error||"Order failed. Please try again.");setBusy(false);}}}>
    <h2 className="font-bold text-sm sm:col-span-2">Delivery details</h2>
    {savedAddr.length>0&&<div className="sm:col-span-2 flex gap-2 overflow-x-auto no-scrollbar">
-    {savedAddr.map((a:any,i:number)=><button type="button" key={i}
-     onClick={()=>setF(prev=>({...prev,...a}))}
-     className="shrink-0 text-left border border-violet-100 rounded-2xl px-3 py-2 text-xs max-w-[220px]">
-     <b className="block">{a.name}</b><span className="text-zinc-500 line-clamp-1">{a.address}, {a.city}</span>
-    </button>)}
+    {savedAddr.map((a:any,i:number)=><span key={i}
+     className="relative shrink-0 border border-violet-100 rounded-2xl max-w-[220px]">
+     <button type="button" onClick={()=>setF(prev=>({...prev,...a}))}
+      className="text-left px-3 py-2 text-xs w-full">
+      <b className="block">{a.name}{i===0?" · Last used":""}</b>
+      <span className="text-zinc-500 line-clamp-1">{a.address}, {a.city}</span>
+     </button>
+     <button type="button" aria-label="Delete saved address"
+      onClick={()=>{ const list=savedAddr.filter((_:any,x:number)=>x!==i);
+        setSavedAddr(list);
+        try{ localStorage.setItem("ms-addresses",JSON.stringify(list)); }catch{} }}
+      className="absolute top-1 right-1 text-zinc-400 p-1"><X size={13}/></button>
+    </span>)}
    </div>}
    <input required placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-11 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
    <input required placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-11 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
@@ -81,6 +93,19 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
    <select value={f.country} onChange={e=>setF({...f,country:e.target.value})} className="h-11 rounded-xl border px-3">
     {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select>
+   {coupons.length>0&&coupons[0].percent>disc&&<div className="sm:col-span-2 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-3 text-sm">
+    <TicketPercent size={20} className="text-emerald-600 shrink-0"/>
+    <span className="flex-1 min-w-0">Best coupon for you: <b>{coupons[0].code}</b> — {coupons[0].percent}% off
+     {baseTotal>0&&<> (you save <b>{fmt(Math.round(baseTotal*coupons[0].percent/100))}</b>)</>}</span>
+    <Button type="button" size="sm" onClick={()=>{ setF(prev=>({...prev,coupon:coupons[0].code}));
+      setDisc(coupons[0].percent); setErr(""); }}>Apply</Button>
+   </div>}
+   {coupons.length>1&&<div className="sm:col-span-2 flex gap-1.5 flex-wrap">
+    {coupons.slice(1,5).map((c:any)=><button key={c.code} type="button"
+     onClick={()=>{ setF(prev=>({...prev,coupon:c.code})); setDisc(c.percent); setErr(""); }}
+     className="text-xs font-bold border border-violet-100 rounded-full px-3 py-1.5">
+     {c.code} · {c.percent}% off</button>)}
+   </div>}
    <div className="flex gap-2"><input placeholder="Coupon code" value={f.coupon} onChange={e=>setF({...f,coupon:e.target.value})} className="h-11 flex-1 rounded-xl border px-3 uppercase"/>
    <Button type="button" variant="outline" onClick={async()=>{const r=await fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:f.coupon})}); const d=await r.json(); if(r.ok){setDisc(d.percent);setErr("");}else{setDisc(0);setErr("Invalid coupon");}}}>Apply</Button></div>
    <textarea placeholder="Order note (optional) — e.g. gift, call before delivery" value={f.note} maxLength={300}

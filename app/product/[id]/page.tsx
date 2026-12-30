@@ -1,6 +1,7 @@
-"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check } from "lucide-react";
+"use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check, Play, Link2, MessageCircle } from "lucide-react";
+import { readInterests, sortByScore } from "@/lib/personal";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [shareMenu,setShareMenu]=useState(false); const [showVideo,setShowVideo]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||d.deliveryChargeCents!=null?{...(d.estimate||{}),freeDelivery:d.freeDelivery,feeCents:d.deliveryChargeCents}:null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
@@ -8,7 +9,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      imageUrl:p.imageUrl,rating:p.rating,soldCount:p.soldCount,category:p.category},
      ...prev.filter((x:any)=>x.id!==p.id)].slice(0,12);
    localStorage.setItem("ms-recent-viewed",JSON.stringify(next)); }catch{} },[p?.id]);
- useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); setRelated(d.related||[]); setMore(d.moreToLove||[]); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews||[]));
+ useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); const ints=readInterests(); setRelated(sortByScore(d.related||[],ints)); setMore(sortByScore(d.moreToLove||[],ints)); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews||[]));
  fetch(`/api/questions?productId=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>setQuestions(d.questions||[])).catch(()=>{}); },[id]);
  useEffect(()=>{ if(!p?.id)return;
    const ids=["overview","ratings","details","recommend"];
@@ -26,10 +27,16 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
  const cartItem={...p,priceCents,...(variant?{skuId:variant.skuId,variantLabel:variant.label}:{skuId:undefined})};
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const priceDropped=savedPrice&&p.priceCents<savedPrice;
+ const shareText=()=>`${p.name} — ${fmt(priceCents)} on Museshop`;
+ const copyLink=async()=>{ try{ await navigator.clipboard.writeText(window.location.href);
+   setShared(true); setTimeout(()=>setShared(false),2000);
+   toast?.("Link copied"); setShareMenu(false); }catch{} };
+ const shareWhatsApp=()=>{ window.open(
+   `https://wa.me/?text=${encodeURIComponent(shareText()+" "+window.location.href)}`,
+   "_blank","noopener"); setShareMenu(false); };
  const share=async()=>{ const url=window.location.href;
-   try{ if(navigator.share){ await navigator.share({title:p.name,url}); }
-     else{ await navigator.clipboard.writeText(url); setShared(true);
-       setTimeout(()=>setShared(false),2000); toast?.("Link copied"); } }catch{} };
+   try{ if(navigator.share){ await navigator.share({title:p.name,text:shareText(),url}); }
+     else setShareMenu(m=>!m); }catch{} };
  const openSheet=(mode:"cart"|"buy")=>{
    if((p.variants||[]).length>1&&window.innerWidth<768) setSheet(mode);
    else if(mode==="cart") add(cartItem,qty,true);
@@ -47,15 +54,27 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     className={`flex-1 shrink-0 rounded-full px-3 h-10 text-[13px] sm:text-sm font-black whitespace-nowrap ${activeTab===a?"grad text-white":"text-zinc-800 hover:bg-violet-50"}`}>{label}</button>)}
  </nav>
  <div id="overview" className="scroll-mt-32 mt-3 grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 bg-white rounded-3xl border p-4 sm:p-6">
-  <div className="min-w-0"><button onClick={()=>setZoom(true)} className="relative block w-full" aria-label="Zoom image">
+  <div className="min-w-0">
+  {showVideo&&p.videoUrl
+   ?<video src={p.videoUrl} controls autoPlay playsInline preload="metadata"
+     poster={thumb(p.imageUrl,800)}
+     className="w-full aspect-square rounded-2xl bg-black object-contain"/>
+   :<button onClick={()=>setZoom(true)} className="relative block w-full" aria-label="Zoom image">
   <img src={dataSaver?thumb(img||p.imageUrl,480,65):thumb(img||p.imageUrl,800)} alt={p.name} width={800} height={800} fetchPriority="high" decoding="async" className="w-full aspect-square object-cover rounded-2xl bg-zinc-50"/>
-  <span className="absolute bottom-3 right-3 bg-black/55 text-white rounded-full p-2"><ZoomIn size={16}/></span></button>
+  <span className="absolute bottom-3 right-3 bg-black/55 text-white rounded-full p-2"><ZoomIn size={16}/></span></button>}
   {zoom&&<div className="fixed inset-0 z-50 bg-black/85 grid place-items-center p-4" onClick={()=>setZoom(false)}>
    <img src={img||p.imageUrl} alt={p.name} className="max-h-[88vh] max-w-full rounded-2xl object-contain"/>
    <button className="absolute top-4 right-4 text-white bg-white/15 rounded-full p-2" aria-label="Close zoom"><X/></button></div>}
-  {p.videoUrl&&!dataSaver&&<video src={p.videoUrl} controls playsInline preload="none"
-   className="mt-2 w-full aspect-video rounded-2xl bg-black object-contain"/>}
-  {(p.images||[]).length>1&&<div className="mt-2 flex gap-2 overflow-x-auto">{p.images.slice(0,8).map((src:string,i:number)=><button key={i} onClick={()=>setImg(src)} className={`shrink-0 rounded-xl border-2 ${(img||p.imageUrl)===src?"border-violet-500":"border-transparent"}`}><img src={thumb(src,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 object-cover rounded-xl"/></button>)}</div>}</div>
+  {((p.images||[]).length>1||p.videoUrl)&&<div className="mt-2 flex gap-2 overflow-x-auto">
+   {p.videoUrl&&<button onClick={()=>setShowVideo(true)} aria-label="Play product video"
+     className={`relative shrink-0 rounded-xl border-2 ${showVideo?"border-violet-500":"border-transparent"}`}>
+     <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 object-cover rounded-xl"/>
+     <span className="absolute inset-0 grid place-items-center"><span className="bg-black/60 text-white rounded-full p-2"><Play size={14} fill="currentColor"/></span></span>
+     <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[9px] font-black rounded px-1">VIDEO</span>
+    </button>}
+   {(p.images||[]).slice(0,8).map((src:string,i:number)=><button key={i} onClick={()=>{setImg(src);setShowVideo(false);}} className={`shrink-0 rounded-xl border-2 ${!showVideo&&(img||p.imageUrl)===src?"border-violet-500":"border-transparent"}`}><img src={thumb(src,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 object-cover rounded-xl"/></button>)}
+  </div>}
+  {p.videoUrl&&dataSaver&&!showVideo&&<p className="mt-1.5 text-[11px] text-zinc-400">Product video available — tap VIDEO to load it (saves data until you tap).</p>}</div>
   <div className="min-w-0"><p className="text-xs uppercase font-bold text-violet-600">{p.category} · SKU {p.sku}</p><h1 className={`mt-1 text-xl sm:text-3xl font-black break-words ${titleMore?"":"line-clamp-2"}`}>{p.name}</h1>
   {p.name.length>80&&<button onClick={()=>setTitleMore(!titleMore)} className="mt-1 text-sm font-black text-violet-700 underline">{titleMore?"See less":"See more"}</button>}
   <p className="mt-2 flex items-center gap-1 text-amber-500 font-bold"><Star size={16} fill="currentColor"/>{p.rating}<span className="text-zinc-400 font-normal text-sm">· {p.stock} in stock{p.soldCount?` · ${p.soldCount} sold`:""}</span></p>
@@ -63,8 +82,15 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   {(p.description||"").length>220&&<button onClick={()=>setDescMore(!descMore)} className="mt-1 text-sm font-black text-violet-700 underline">{descMore?"See less":"See more"}</button>}
   <div className="mt-4 flex items-baseline gap-3 flex-wrap"><span className="text-3xl font-black text-rose-600">{fmt(priceCents)}</span>{p.compareAtCents>priceCents&&<><s className="text-zinc-400">{fmt(p.compareAtCents)}</s><span className="bg-rose-50 text-rose-600 text-xs font-black rounded-full px-2 py-0.5">-{Math.round((1-priceCents/p.compareAtCents)*100)}%</span></>}
   <span className="ml-auto flex gap-2">
-   <button aria-label="Share product" onClick={share} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100">
+   <span className="relative">
+   <button aria-label="Share product" aria-expanded={shareMenu} onClick={share} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100">
     {shared?<Check size={18} className="text-emerald-600"/>:<Share2 size={18} className="text-zinc-500"/>}</button>
+   {shareMenu&&<span className="absolute right-0 top-11 z-40 w-48 bg-white rounded-2xl border border-violet-100 shadow-xl p-1.5 grid">
+    <button onClick={shareWhatsApp} className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-violet-50 text-left">
+     <MessageCircle size={16} className="text-emerald-600"/>Share on WhatsApp</button>
+    <button onClick={copyLink} className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold hover:bg-violet-50 text-left">
+     <Link2 size={16} className="text-violet-600"/>Copy link</button>
+   </span>}</span>
    <button aria-label="Wishlist and price alert" title="Save & price alert" onClick={()=>toggleWish(p.id,p)} className="h-10 w-10 grid place-items-center rounded-full border border-violet-100"><Heart size={18} className={wish?.includes(p.id)?"text-pink-600":"text-zinc-400"} fill={wish?.includes(p.id)?"currentColor":"none"}/></button>
   </span></div>
   {priceDropped&&<p className="mt-2 inline-flex items-center gap-1.5 text-sm font-black text-emerald-700 bg-emerald-50 rounded-full px-3 py-1">

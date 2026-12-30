@@ -13,6 +13,7 @@ function WishlistInner(){
  const sharedIds=(params.get("items")||"").split(",").filter(Boolean).slice(0,24);
  const [list,setList]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [shared,setShared]=useState(false); const [similar,setSimilar]=useState<any[]>([]);
+ const [view,setView]=useState<"all"|"drops">("all");
  const ids=sharedIds.length?sharedIds:wish;
  useEffect(()=>{ let live=true; setLoading(true);
   (async()=>{
@@ -51,6 +52,8 @@ function WishlistInner(){
   }catch{}
  };
  const drops=list.filter(p=>p.savedPriceCents&&p.priceCents<p.savedPriceCents);
+ const dropSaving=drops.reduce((s,p)=>s+(p.savedPriceCents-p.priceCents),0);
+ const shown=view==="drops"?drops:list;
  const total=list.reduce((s,p)=>s+p.priceCents,0);
  return <div className="pb-4">
   <PageHead title={sharedIds.length?"Shared wishlist":"Wishlist"}
@@ -71,12 +74,25 @@ function WishlistInner(){
       <Link href="/deals"><Button variant="outline">See today&apos;s deals</Button></Link>
      </div></div>
    :<>
+    <div className="mt-4 flex gap-2 flex-wrap" role="tablist" aria-label="Wishlist views">
+     <button role="tab" aria-selected={view==="all"} onClick={()=>setView("all")}
+      className={`rounded-full px-4 h-9 text-sm font-black border ${view==="all"?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`}>
+      All saved ({list.length})</button>
+     <button role="tab" aria-selected={view==="drops"} onClick={()=>setView("drops")}
+      className={`rounded-full px-4 h-9 text-sm font-black border inline-flex items-center gap-1.5 ${view==="drops"?"bg-emerald-600 text-white border-emerald-600":"bg-white border-emerald-200 text-emerald-700"}`}>
+      <BellRing size={15}/>Price drops ({drops.length})</button>
+     {drops.length>0&&<span className="self-center text-sm font-black text-emerald-700">
+      You save {fmt(dropSaving)} on dropped items</span>}
+    </div>
+    {view==="drops"&&drops.length===0&&<p className="mt-4 bg-white rounded-2xl border border-violet-50 p-5 text-sm text-zinc-500">
+     No price drops yet. Prices are rechecked live every time you open this page —
+     anything cheaper than when you saved it will appear here with a badge.</p>}
     {!sharedIds.length&&list.length>1&&<div className="mt-4 flex justify-end">
      <Button size="sm" onClick={()=>{ list.forEach(p=>add?.(p,1));
        toast?.("All wishlist items added to cart"); }}>
       <ShoppingCart size={15}/>Move all to cart</Button></div>}
     <div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
-     {list.map(p=>{ const dropped=p.savedPriceCents&&p.priceCents<p.savedPriceCents;
+     {shown.map(p=>{ const dropped=p.savedPriceCents&&p.priceCents<p.savedPriceCents;
       return <div key={p.id}
        className="bg-white rounded-2xl border border-violet-50 overflow-hidden h-full flex flex-col min-w-0">
        <Link href={`/product/${p.id}`} className="relative block bg-zinc-50">

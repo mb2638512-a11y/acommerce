@@ -4,6 +4,7 @@ import { publicProduct, readDB } from "./db";
 import { searchLiveCatalog, getAliCategories } from "./catalog";
 import { warmCache } from "./d1-cache";
 import { countryInfo } from "./countries";
+import { scanFreeDelivery } from "./free-delivery";
 import { fxRate } from "./fx";
 
 // Jawab ke sath mulk/currency/rate meta: frontend display isi rate se
@@ -27,10 +28,31 @@ export type ListParams = {
   q?: string; category?: string; categoryId?: string; sort?: string;
   minRating?: number; maxPrice?: number; minPrice?: number;
   minDiscount?: number; maxDiscount?: number; limit?: number; offset?: number;
+  freeDelivery?: boolean;
   country?: string;
 };
 
 export async function produceProductsList(params: ListParams) {
+  // Free delivery filter: sirf asal freight 0 verify walay (scan bounded),
+  // baaki filters usi asal data par. Jhoota tag kabhi nahi.
+  if (params.freeDelivery) {
+    const [scan, locale] = await Promise.all([
+      scanFreeDelivery({ q: params.q || params.category || "",
+        sort: params.sort || "featured", limit: params.limit || 20,
+        offset: params.offset || 0, country: params.country || "PK" }),
+      localeMeta(params.country)]);
+    const disc = (p: any) => p.compareAtCents > p.priceCents
+      ? Math.round((1 - p.priceCents / p.compareAtCents) * 100) : 0;
+    const products = scan.products.filter((p: any) =>
+      (!params.minRating || (p.rating || 0) >= params.minRating) &&
+      (!params.maxPrice || p.priceCents <= params.maxPrice * 100) &&
+      (!params.minPrice || p.priceCents >= params.minPrice * 100) &&
+      (!params.minDiscount || disc(p) >= params.minDiscount));
+    return { cacheable: products.length > 0,
+      body: { products: products.map(slim), total: 0, hasMore: scan.hasMore,
+        nextOffset: scan.nextOffset, freeDeliveryOnly: true,
+        live: true, storageProducts: 0, locale } };
+  }
   const [result, locale] = await Promise.all([searchLiveCatalog({
     q: params.q || "", category: params.category || "",
     categoryId: params.categoryId || "", sort: params.sort || "featured",

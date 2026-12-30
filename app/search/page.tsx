@@ -13,6 +13,7 @@ function SearchInner(){
  const [sort,setSort]=useState("featured");
  const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
  const [minRating,setMinRating]=useState(0); const [minDiscount,setMinDiscount]=useState(0);
+ const [freeOnly,setFreeOnly]=useState(false);
  const [recent,setRecent]=useState<string[]>([]);
  const [top,setTop]=useState<{term:string;count:number|null}[]>([]);
  useEffect(()=>{ setInput(q);
@@ -27,15 +28,17 @@ function SearchInner(){
    localStorage.setItem("museshop-recent",JSON.stringify(next)); }catch{}
   router.push(`/search?q=${encodeURIComponent(t)}`); };
  const feed=useProductFeed((offset,limit)=>
-  `/api/products?q=${encodeURIComponent(q)}${sort==="featured"&&!max&&!minP&&!minRating&&!minDiscount?"&log=1":""}&sort=${sort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=${limit}&offset=${offset}`,
-  [q,sort,max,minP,minRating,minDiscount]);
+  `/api/products?q=${encodeURIComponent(q)}${sort==="featured"&&!max&&!minP&&!minRating&&!minDiscount&&!freeOnly?"&log=1":""}&sort=${sort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}${freeOnly?"&free=1":""}&limit=${limit}&offset=${offset}`,
+  [q,sort,max,minP,minRating,minDiscount,freeOnly]);
  const chips=[
   max&&{label:`Under $${max}`,clear:()=>setMax(0)},
   minP&&{label:`Over $${minP}`,clear:()=>setMinP(0)},
   minRating&&{label:`${minRating}★ & up`,clear:()=>setMinRating(0)},
   minDiscount&&{label:`${minDiscount}%+ off`,clear:()=>setMinDiscount(0)},
+  freeOnly&&{label:"Free delivery",clear:()=>setFreeOnly(false)},
  ].filter(Boolean) as {label:string;clear:()=>void}[];
- const relax=minDiscount?{label:`Remove ${minDiscount}%+ off filter`,fn:()=>setMinDiscount(0)}
+ const relax=freeOnly?{label:"Remove free delivery filter",fn:()=>setFreeOnly(false)}
+  :minDiscount?{label:`Remove ${minDiscount}%+ off filter`,fn:()=>setMinDiscount(0)}
   :minRating?{label:`Remove ${minRating}★ & up filter`,fn:()=>setMinRating(0)}
   :(minP||max)?{label:"Remove price filter",fn:()=>{setMinP(0);setMax(0);}}:null;
  const chip=(active:boolean)=>`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${
@@ -85,9 +88,24 @@ function SearchInner(){
       ["discount","Biggest Discount"]].map(([v,label])=>
      <button key={v} onClick={()=>setSort(v)} className={chip(sort===v)}>{label}</button>)}
    </div>
+   <div className="mt-2.5 bg-white border border-violet-100 rounded-2xl px-4 py-3">
+    <div className="flex items-center justify-between gap-3 text-sm font-black">
+     <span>Price range</span>
+     <span className="text-violet-700">${minP} – {max?`$${max}`:"Any"}</span>
+    </div>
+    <label className="mt-2 flex items-center gap-2 text-xs font-bold text-zinc-500">Min
+     <input type="range" min={0} max={100} step={5} value={minP} aria-label="Minimum price"
+      onChange={e=>{const v=+e.target.value; setMinP(v); if(max&&v>max)setMax(v);}}
+      className="flex-1 accent-violet-600"/></label>
+    <label className="mt-1 flex items-center gap-2 text-xs font-bold text-zinc-500">Max
+     <input type="range" min={0} max={100} step={5} value={max||100} aria-label="Maximum price"
+      onChange={e=>{const v=+e.target.value; setMax(v>=100?0:v); if(v&&v<minP)setMinP(v);}}
+      className="flex-1 accent-violet-600"/></label>
+    <p className="text-[11px] text-zinc-400">Slide Max fully right for any price. Prices are live.</p>
+   </div>
    <div className="mt-2.5 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Filters">
-    {[0,5,10,25,50].map(v=><button key={v} onClick={()=>setMax(v)}
-      className={chip(max===v)}>{v?`Under $${v}`:"Any price"}</button>)}
+    <button onClick={()=>setFreeOnly(!freeOnly)} aria-pressed={freeOnly}
+      className={chip(freeOnly)}>Free delivery</button>
     {[0,4,4.5].map(v=><button key={v} onClick={()=>setMinRating(v)}
       className={chip(minRating===v)}>{v?`${v}★ & up`:"Any rating"}</button>)}
     {[0,30,50].map(v=><button key={v} onClick={()=>setMinDiscount(v)}
@@ -98,7 +116,7 @@ function SearchInner(){
       className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">
       {c.label}<X size={12}/></button>)}
     <button className="text-xs underline" onClick={()=>{
-      setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);}}>Clear all</button>
+      setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);setFreeOnly(false);}}>Clear all</button>
    </div>}
    {(feed.meta?.suggestions?.length>0)&&<div className="mt-3 flex gap-1.5 flex-wrap items-center">
     <span className="text-xs font-black text-zinc-500">Related:</span>
@@ -116,7 +134,7 @@ function SearchInner(){
      emptyAction={<>
        {relax&&<Button onClick={relax.fn}>{relax.label}</Button>}
        <Button variant="outline" onClick={()=>{
-         setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);}}>
+         setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);setFreeOnly(false);}}>
          Clear filters</Button>
        {["earbuds","watch","shoes"].map(t=>
         <Button key={t} variant="outline" onClick={()=>go(t)}>Try “{t}”</Button>)}

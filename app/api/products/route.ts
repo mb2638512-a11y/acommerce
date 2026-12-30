@@ -42,6 +42,7 @@ export async function GET(req:Request){
     limit:Number(u.searchParams.get("limit")||48)||48,
     offset:Number(u.searchParams.get("offset")||0)||0,
     country:countryFromRequest(req),
+    freeDelivery:u.searchParams.get("free")==="1",
   }));
 
 }

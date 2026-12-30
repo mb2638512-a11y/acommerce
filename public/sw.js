@@ -1,73 +1,123 @@
-// Museshop service worker v4 — deploy ke baad purana HTML kabhi nahi:
-// - Navigation NETWORK-FIRST: hamesha taza HTML (uske hashed CSS/JS ke sath).
-//   Purana cached shell naye deploy ke baad gayab CSS mangta tha -> plain HTML.
-//   Sirf offline/timeout par cached copy ya /offline.
-// - /_next/static/ hashed assets cache-first (naam mein hash hai, badalte nahi),
-//   purane version ke caches activate par saaf.
-// - Data API (products list/home/categories/locale): NETWORK-FIRST —
-//   qeemat/currency/delivery hamesha backend se fresh, purana cache rate
-//   kabhi pehla jawab nahi. Sirf slow/offline (2.5s timeout) par cached
-//   copy, aur network jawab cache update kar deta hai.
-// - Product images runtime cache (cap ke sath).
+// Museshop service worker v6 — organized cache system (Boss order):
+// Har data type ka ALAG cache, har ek ki apni expiry + size hadd.
+// App khulte hi cached foran dikhta hai, fresh seconds mein peeche
+// sync ho kar purani entry REPLACE kar deta hai. Expired entry khud
+// delete. Naya version aate hi purane saaray cache delete, sirf
+// current version ke cache rehte hain.
+// - Navigation NETWORK-FIRST (taza HTML + usi deploy ke assets),
+//   timeout/offline par cached copy ya /offline.
 // - Checkout/order/payment API kabhi cache nahi.
-const VERSION = "v5";
-const SHELL = `museshop-shell-${VERSION}`;
-const DATA = `museshop-data-${VERSION}`;
-const IMG = `museshop-img-${VERSION}`;
-const KEEP = [SHELL, DATA, IMG];
-const IMG_MAX = 120;
+const VERSION = "v6";
+const CACHES = {
+  shell:      { name: `museshop-shell-${VERSION}`,      max: 60,  hardMs: 7 * 86_400_000 },
+  products:   { name: `museshop-products-${VERSION}`,   max: 80,  softMs: 30_000,      hardMs: 6 * 3_600_000 },
+  categories: { name: `museshop-categories-${VERSION}`, max: 20,  softMs: 300_000,     hardMs: 86_400_000 },
+  locale:     { name: `museshop-locale-${VERSION}`,     max: 10,  softMs: 60_000,      hardMs: 86_400_000 },
+  images:     { name: `museshop-images-${VERSION}`,     max: 150, hardMs: 30 * 86_400_000 },
+};
+const KEEP = Object.values(CACHES).map((c) => c.name);
 const NAV_TIMEOUT_MS = 1500;
+const STAMP = "x-ms-cached-at";
 
 self.addEventListener("install", (e) => {
-  // Sirf offline page pehle se rakho; "/" ya koi HTML shell cache NAHI —
-  // wahi purana shell deploy ke baad CSS-gayab wala masla banata tha.
-  e.waitUntil(caches.open(SHELL)
+  e.waitUntil(caches.open(CACHES.shell.name)
     .then((c) => c.addAll(["/offline", "/icon.svg"]).catch(() => {}))
     .then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
+  // Naya version: purane saaray cache delete, sirf current organized set.
   e.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))))
+    .then(() => pruneAll())
     .then(() => self.clients.claim()));
 });
 self.addEventListener("message", (e) => {
   if (e.data === "SKIP_WAITING") self.skipWaiting();
+  // App khula / tab wapas / online: saaray data cache fresh sync,
+  // purani entries replace, expired delete.
+  if (e.data === "SYNC_NOW") e.waitUntil(syncDataCaches());
 });
 
-async function trim(cacheName, max) {
-  const cache = await caches.open(cacheName);
+// Jawab par waqt ki mohar taake expiry asal umar se lage.
+async function stamped(res) {
+  if (!res.ok || res.type === "opaque") return res;
+  const headers = new Headers(res.headers);
+  headers.set(STAMP, String(Date.now()));
+  return new Response(await res.clone().arrayBuffer(),
+    { status: res.status, statusText: res.statusText, headers });
+}
+function ageMs(res) {
+  const at = Number(res.headers.get(STAMP) || 0);
+  return at ? Date.now() - at : 0; // bina mohar wali purani entry: trim hadd se saaf hogi
+}
+// Size hadd: sab se purani entries pehle saaf (LRU jaisa).
+async function trim(cfg) {
+  const cache = await caches.open(cfg.name);
   const keys = await cache.keys();
-  for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
+  for (let i = 0; i < keys.length - cfg.max; i++) await cache.delete(keys[i]);
 }
-// Data: cached FORAN (skeleton sirf pehli dafa), fresh peeche sync ho
-// kar cache update kar deta hai — agli call/refresh par naya rate.
-// Network-first 2.5s slow net par 7-14s load ki wajah tha. Order par
-// server rate live verify karta hai, is liye purana display rate
-// nuksan nahi karta.
-async function staleWhileRevalidate(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(request);
-  const network = fetch(request).then((res) => {
-    if (res.ok) cache.put(request, res.clone());
+async function pruneCache(cfg) {
+  const cache = await caches.open(cfg.name);
+  for (const req of await cache.keys()) {
+    const hit = await cache.match(req);
+    if (!hit || ageMs(hit) > cfg.hardMs) await cache.delete(req);
+  }
+  await trim(cfg);
+}
+async function pruneAll() {
+  for (const cfg of Object.values(CACHES)) await pruneCache(cfg).catch(() => {});
+}
+// Fresh la kar purani entry replace; fail ho to purani rehne do
+// (hard expiry guzar chuki ho to delete — purana rate na dikhe).
+async function revalidate(request, cfg) {
+  const cache = await caches.open(cfg.name);
+  try {
+    const res = await fetch(request);
+    if (res.ok) { await cache.put(request, await stamped(res)); await trim(cfg); }
     return res;
-  });
-  if (hit) { network.catch(() => {}); return hit; }
-  return network;
+  } catch (err) {
+    const hit = await cache.match(request);
+    if (hit && ageMs(hit) > cfg.hardMs) await cache.delete(request);
+    throw err;
+  }
 }
-// Navigation: network pehle (taza HTML + usi deploy ke assets), timeout/offline
-// par is page ki aakhri copy, warna offline page. Copy sirf fallback hai,
-// kabhi pehla jawab nahi — is liye purana shell naye assets se takrata nahi.
+async function syncDataCaches() {
+  for (const key of ["products", "categories", "locale"]) {
+    const cfg = CACHES[key];
+    const cache = await caches.open(cfg.name);
+    const keys = await cache.keys();
+    // Ek sath saari nahi — battery/data barbaad na ho, batch mein.
+    for (let i = 0; i < keys.length; i += 4) {
+      await Promise.all(keys.slice(i, i + 4).map((req) =>
+        revalidate(req, cfg).catch(() => {})));
+    }
+    await pruneCache(cfg).catch(() => {});
+  }
+}
+// Cached FORAN, soft expiry guzri ho to fresh peeche sync aur UI
+// agli call par naya; hard expiry guzri entry kabhi serve nahi.
+async function organized(request, cfg) {
+  const cache = await caches.open(cfg.name);
+  const hit = await cache.match(request);
+  if (hit && ageMs(hit) <= cfg.hardMs) {
+    if (ageMs(hit) > (cfg.softMs ?? 0)) revalidate(request, cfg).catch(() => {});
+    return hit;
+  }
+  if (hit) await cache.delete(request);
+  try { return await revalidate(request, cfg); }
+  catch { return hit || Response.error(); }
+}
 async function navigate(request) {
-  const cache = await caches.open(SHELL);
-  const network = fetch(request).then((res) => {
-    if (res.ok) cache.put(request, res.clone());
+  const cache = await caches.open(CACHES.shell.name);
+  const network = fetch(request).then(async (res) => {
+    if (res.ok) cache.put(request, await stamped(res.clone()));
     return res;
   });
   const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_TIMEOUT_MS));
   const fresh = await Promise.race([network.catch(() => null), timeout]);
   if (fresh) return fresh;
   const hit = await cache.match(request);
-  if (hit) { network.catch(() => {}); return hit; }
+  if (hit && ageMs(hit) <= CACHES.shell.hardMs) { network.catch(() => {}); return hit; }
   try { return await network; }
   catch { return (await cache.match("/offline")) || Response.error(); }
 }
@@ -76,43 +126,25 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
 
-  // Product list/home data: cached pehle, fresh peeche. Detail (id=) live rehta hai.
-  if (url.pathname === "/api/home" || url.pathname === "/api/categories" ||
-      url.pathname === "/api/locale" ||
+  if (url.pathname === "/api/locale") {
+    e.respondWith(organized(e.request, CACHES.locale)); return;
+  }
+  if (url.pathname === "/api/categories") {
+    e.respondWith(organized(e.request, CACHES.categories)); return;
+  }
+  if (url.pathname === "/api/home" ||
       (url.pathname === "/api/products" && !url.searchParams.has("id"))) {
-    e.respondWith(staleWhileRevalidate(e.request, DATA));
-    return;
+    e.respondWith(organized(e.request, CACHES.products)); return;
   }
   if (url.pathname.startsWith("/api/")) return;
 
-  // Supplier images: ek dafa download, phir cache se.
   if (/aliexpress-media\.com$/.test(url.hostname)) {
-    e.respondWith((async () => {
-      const cache = await caches.open(IMG);
-      const hit = await cache.match(e.request);
-      if (hit) return hit;
-      const res = await fetch(e.request);
-      if (res.ok || res.type === "opaque") {
-        cache.put(e.request, res.clone()).then(() => trim(IMG, IMG_MAX));
-      }
-      return res;
-    })());
-    return;
+    e.respondWith(organized(e.request, CACHES.images)); return;
   }
-
   if (e.request.mode === "navigate") {
-    e.respondWith(navigate(e.request));
-    return;
+    e.respondWith(navigate(e.request)); return;
   }
-  // Hashed build assets: naam badla to naya file, purana cache activate par saaf.
   if (url.pathname.startsWith("/_next/static/") || url.pathname === "/icon.svg") {
-    e.respondWith((async () => {
-      const cache = await caches.open(SHELL);
-      const hit = await cache.match(e.request);
-      if (hit) return hit;
-      const res = await fetch(e.request);
-      if (res.ok) cache.put(e.request, res.clone());
-      return res;
-    })());
+    e.respondWith(organized(e.request, CACHES.shell));
   }
 });

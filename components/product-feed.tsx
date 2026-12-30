@@ -80,6 +80,12 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
   return ()=>clearTimeout(t); },[err,errMore,load]);
  useEffect(()=>{ offsetRef.current=0; hasMoreRef.current=false; setHasMore(false);
   load(false); },[load]);
+ // Fresh sync (app khula/tab wapas/online): upar hon to fresh data
+ // la kar UI badlo, deep scroll par jagah na hilao.
+ useEffect(()=>{ const onSync=()=>{ if(window.scrollY<1200&&!busyRef.current){
+   prefetchRef.current.clear(); load(false); } };
+  window.addEventListener("ms:fresh-sync",onSync);
+  return ()=>window.removeEventListener("ms:fresh-sync",onSync); },[load]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
    if(es.some(e=>e.isIntersecting)&&hasMoreRef.current&&!errMoreRef.current) load(true); },

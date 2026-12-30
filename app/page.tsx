@@ -140,7 +140,7 @@ function HomeInner(){
   try{ cached=JSON.parse(localStorage.getItem(`ms-feed:${key}`)||sessionStorage.getItem(`ms-feed:${key}`)||"null");
    // Cached products FORAN (skeleton sirf pehli dafa): 7 din tak purana
    // page pehle dikhta hai, fresh jawab peeche aa kar badal deta hai.
-   if(cached&&Date.now()-(cached.at||0)>7*86_400_000) cached=null; }catch{}
+   if(cached&&Date.now()-(cached.at||0)>86_400_000) cached=null; }catch{}
   if(cached?.products?.length){
    const r=applyPage(cached,false,true); setLoading(false); setLoadErr(false);
    prefetchNext(key,r.nextOffset,r.hasMore);
@@ -213,6 +213,11 @@ function HomeInner(){
   const el=sentinelRef.current; if(!el) return;
   if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?1600:2600)) loadMore();
  },[loading,loadingMore,hasMore,loadMoreErr,imgResults,products.length,shownProducts.length,loadMore,dataSaver]);
+ // Fresh sync (app khula/tab wapas/online): upar hon to feed fresh
+ // la kar UI badlo, deep scroll par user ki jagah na hilao.
+ useEffect(()=>{ const onSync=()=>{ if(window.scrollY<1200) setRefreshTick(x=>x+1); };
+  window.addEventListener("ms:fresh-sync",onSync);
+  return ()=>window.removeEventListener("ms:fresh-sync",onSync); },[]);
  // Error aa bhi jaye to khud dobara try: user ko Try again na dabana pade.
  useEffect(()=>{ if(!loadMoreErr&&!loadErr) return;
   const t=setTimeout(()=>{ if(loadMoreErr) loadMore();
@@ -220,7 +225,7 @@ function HomeInner(){
   return ()=>clearTimeout(t); },[loadMoreErr,loadErr,loadMore]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(localStorage.getItem("ms-home")||sessionStorage.getItem("ms-home")||"null");
-   if(cachedHome&&Date.now()-(cachedHome.at||0)<7*86_400_000) setHome(cachedHome.data); }catch{}
+   if(cachedHome&&Date.now()-(cachedHome.at||0)<86_400_000) setHome(cachedHome.data); }catch{}
   const loadHome=()=>fetch("/api/home").then(r=>r.json()).then(d=>{ setHome(d);
    try{ const saved=JSON.stringify({at:Date.now(),data:d});
     localStorage.setItem("ms-home",saved); sessionStorage.setItem("ms-home",saved); }catch{} }).catch(()=>{});

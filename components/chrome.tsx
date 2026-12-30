@@ -1,7 +1,7 @@
 "use client"; import { useEffect, useState } from "react"; import Link from "next/link";
 import { ArrowUp, Moon, Sun, X, Scale, WifiOff } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useStore } from "./store"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
+import { useStore } from "./store"; import { startCacheSync } from "@/lib/cache-sync"; import { LogoMark } from "./logo"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 
 export function ThemeToggle(){
  const [dark,setDark]=useState(false);
@@ -27,7 +27,7 @@ export function Chrome(){
  const [installHidden,setInstallHidden]=useState(true);
  const [offline,setOffline]=useState(false);
  const [openCompare,setOpenCompare]=useState(false);
- useEffect(()=>{
+ useEffect(()=>{ startCacheSync();
    const onScroll=()=>setShowTop(window.scrollY>700);
    window.addEventListener("scroll",onScroll,{passive:true});
    const onInstall=(e:any)=>{ e.preventDefault(); setInstallEvt(e);

@@ -1,4 +1,4 @@
-"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet, TicketPercent, X } from "lucide-react";
+"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet, TicketPercent, X, ShieldCheck, PackageSearch, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
 export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [quote,setQuote]=useState<any>(null); const [quoteLoading,setQuoteLoading]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({}); const [coupons,setCoupons]=useState<any[]>([]);
  useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
@@ -44,6 +44,12 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
  const final=Math.round(baseTotal*(1-disc/100))+(deliveryFee||0);
  return <div className="mt-4 grid lg:grid-cols-[1fr_380px] gap-5"><section className="bg-white rounded-3xl border p-5 sm:p-6">
   <h1 className="text-xl font-black">Checkout</h1>
+  <p className="mt-1 text-sm font-semibold text-zinc-500">Guest checkout — no account or sign-up needed. Just your delivery details.</p>
+  <div className="mt-3 grid grid-cols-3 gap-2 text-[11px] font-black text-zinc-600">
+   <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1.5"><ShieldCheck size={14} className="text-violet-600"/>Secure prepaid payment</span>
+   <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1.5"><PackageSearch size={14} className="text-violet-600"/>Track with Order ID</span>
+   <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1.5"><RotateCcw size={14} className="text-violet-600"/>Reship or refund if wrong/damaged</span>
+  </div>
   <ol className="mt-3 flex items-center gap-1.5 text-[11px] font-black" aria-label="Checkout steps">
    <li className="inline-flex items-center gap-1.5"><span className="h-6 w-6 grid place-items-center rounded-full grad text-white">1</span>Cart</li>
    <li className="h-px flex-1 bg-violet-100" aria-hidden="true"/>
@@ -93,11 +99,11 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
       className="absolute top-1 right-1 text-zinc-400 p-1"><X size={13}/></button>
     </span>)}
    </div>}
-   <input required placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-12 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
-   <input required placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-12 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
-   <input required placeholder="Address" value={f.address} onChange={e=>setF({...f,address:e.target.value})} aria-invalid={!!fieldErr.address} className={`h-12 rounded-xl border px-3 sm:col-span-2 ${fieldErr.address?"border-red-400 bg-red-50":""}`}/>
-   <input placeholder="City" value={f.city} onChange={e=>setF({...f,city:e.target.value})} aria-invalid={!!fieldErr.city} className={`h-12 rounded-xl border px-3 ${fieldErr.city?"border-red-400 bg-red-50":""}`}/>
-   <select value={f.country} onChange={e=>setF({...f,country:e.target.value})} className="h-12 rounded-xl border px-3">
+   <input required id="co-name" name="name" autoComplete="name" aria-label="Full name" placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-12 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
+   <input required id="co-phone" name="phone" type="tel" autoComplete="tel" inputMode="tel" aria-label="Phone or WhatsApp number" placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-12 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
+   <input required id="co-address" name="address" autoComplete="street-address" aria-label="Delivery address" placeholder="Address" value={f.address} onChange={e=>setF({...f,address:e.target.value})} aria-invalid={!!fieldErr.address} className={`h-12 rounded-xl border px-3 sm:col-span-2 ${fieldErr.address?"border-red-400 bg-red-50":""}`}/>
+   <input id="co-city" name="city" autoComplete="address-level2" aria-label="City" placeholder="City" value={f.city} onChange={e=>setF({...f,city:e.target.value})} aria-invalid={!!fieldErr.city} className={`h-12 rounded-xl border px-3 ${fieldErr.city?"border-red-400 bg-red-50":""}`}/>
+   <select id="co-country" name="country" autoComplete="country" aria-label="Delivery country" value={f.country} onChange={e=>setF({...f,country:e.target.value})} className="h-12 rounded-xl border px-3">
     {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select>
    {coupons.length>0&&coupons[0].percent>disc&&<div className="sm:col-span-2 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-3 text-sm">
@@ -113,9 +119,9 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
      className="text-xs font-bold border border-violet-100 rounded-full px-3 py-1.5">
      {c.code} · {c.percent}% off</button>)}
    </div>}
-   <div className="flex gap-2"><input placeholder="Coupon code" value={f.coupon} onChange={e=>setF({...f,coupon:e.target.value})} className="h-11 flex-1 rounded-xl border px-3 uppercase"/>
+   <div className="flex gap-2"><input aria-label="Coupon code" placeholder="Coupon code" value={f.coupon} onChange={e=>setF({...f,coupon:e.target.value})} className="h-11 flex-1 rounded-xl border px-3 uppercase"/>
    <Button type="button" variant="outline" onClick={async()=>{const r=await fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:f.coupon})}); const d=await r.json(); if(r.ok){setDisc(d.percent);setErr("");}else{setDisc(0);setErr("Invalid coupon");}}}>Apply</Button></div>
-   <textarea placeholder="Order note (optional) — e.g. gift, call before delivery" value={f.note} maxLength={300}
+   <textarea aria-label="Order note (optional)" placeholder="Order note (optional) — e.g. gift, call before delivery" value={f.note} maxLength={300}
     onChange={e=>setF({...f,note:e.target.value})} className="rounded-xl border px-3 py-2 sm:col-span-2"/>
    <label className="sm:col-span-2 flex items-center gap-2 text-sm font-medium">
     <input type="checkbox" checked={saveAddr} onChange={e=>setSaveAddr(e.target.checked)} className="accent-violet-600"/>
@@ -129,7 +135,7 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
    </fieldset>
    {Object.values(fieldErr).length>0&&<ul className="text-sm text-red-600 sm:col-span-2 list-disc pl-5">{Object.values(fieldErr).map((m,i)=><li key={i}>{m}</li>)}</ul>}
    <p className="text-xs text-zinc-500 sm:col-span-2">All orders are prepaid — Cash on Delivery is not available, as your parcel ships directly to you.</p>
-   {err&&<p className="text-sm text-red-600 sm:col-span-2">{err}</p>}
+   {err&&<p role="alert" className="text-sm text-red-600 sm:col-span-2">{err}</p>}
    <Button size="lg" className="sm:col-span-2" disabled={!cart.length||!pay||busy}>{busy?"Processing…":pay==="paypal"?"Pay with PayPal":pay==="twocheckout"||pay==="card"?"Pay by card":"Place order"} · {fmt(final)}</Button>
   </form>}</section>
   <aside className="bg-zinc-900 text-white rounded-3xl p-5 sm:p-6 h-fit lg:sticky lg:top-4"><h2 className="font-black">Order summary</h2>

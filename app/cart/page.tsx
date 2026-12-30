@@ -9,9 +9,9 @@ import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/but
 export default function Cart(){
  const s=useStore()||{};
  const {cart=[],saved=[],total=0,count=0,setQty,remove,saveForLater,
-  moveToCart,removeSaved,toast,fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan"}=s;
+  moveToCart,removeSaved,toast,country="PK",fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan"}=s;
  const [coupon,setCoupon]=useState(""); const [percent,setPercent]=useState(0);
- const [couponMsg,setCouponMsg]=useState("");
+ const [couponMsg,setCouponMsg]=useState(""); const [quote,setQuote]=useState<any>(null);
  useEffect(()=>{ try{ const code=localStorage.getItem("ms-coupon")||"";
    if(code){ setCoupon(code); applyCoupon(code,true); } }catch{} },[]); // eslint-disable-line
  const applyCoupon=async(code:string,silent=false)=>{
@@ -25,6 +25,15 @@ export default function Cart(){
    else{ setPercent(0); if(!silent) setCouponMsg("That coupon is not valid."); }
   }catch{ if(!silent) setCouponMsg("Could not check the coupon. Try again."); }
  };
+ // Asal freight quote: kitne item free delivery par hain, kul fee kitni.
+ const cartKey=cart.map((i:any)=>`${i.id}:${i.skuId||""}:${i.qty}`).join(",");
+ useEffect(()=>{ if(!cart.length){setQuote(null);return;} let live=true;
+  const t=setTimeout(()=>fetch("/api/checkout/quote",{method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({country,items:cart})}).then(r=>r.json())
+   .then(d=>{if(live)setQuote(d.error?null:d);}).catch(()=>{}),350);
+  return ()=>{live=false;clearTimeout(t);}; },[cartKey,country]); // eslint-disable-line
+ const freeItems=quote?.items?.filter((i:any)=>i.freeDelivery).length??null;
  const discount=Math.round(total*percent/100);
  const itemRow=(i:any,savedRow=false)=>
   <div key={`${savedRow?"saved":"cart"}|${i.id}|${i.skuId||""}`}
@@ -99,13 +108,27 @@ export default function Cart(){
          percent?"text-emerald-700":"text-rose-600"}`}>
         {percent>0&&<Check size={13}/>}{couponMsg}</p>}
       </div>
+      {quote&&cart.length>0&&<div className="mt-4 rounded-2xl bg-emerald-50 border border-emerald-100 p-3.5"
+       role="status" aria-label="Free delivery progress">
+       <p className="text-sm font-black text-emerald-800 inline-flex items-center gap-1.5">
+        <Truck size={16}/>{freeItems===cart.length
+         ?`All ${cart.length} item${cart.length>1?"s":""} deliver free to ${countryName}`
+         :`${freeItems} of ${cart.length} items deliver free to ${countryName}`}</p>
+       <div className="mt-2 h-2 rounded-full bg-emerald-100 overflow-hidden" aria-hidden="true">
+        <div className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+         style={{width:`${Math.round((freeItems||0)/cart.length*100)}%`}}/></div>
+       <p className="mt-1.5 text-xs font-semibold text-emerald-700">
+        {quote.deliveryFeeCents===0?"Delivery fee: Free"
+         :`Delivery fee for the rest: ${fmt(quote.deliveryFeeCents)}${quote.deliveryFeeEstimated?" (estimated)":""} — shown separately at checkout`}
+        {" · "}<Link href="/free-delivery" className="underline">Shop free-delivery items</Link></p>
+      </div>}
       <dl className="mt-4 space-y-2 text-sm">
        <div className="flex justify-between"><dt className="text-zinc-500">Subtotal</dt>
         <dd className="font-bold">{fmt(total)}</dd></div>
        {discount>0&&<div className="flex justify-between text-emerald-700">
         <dt>Coupon ({percent}% off)</dt><dd className="font-bold">−{fmt(discount)}</dd></div>}
        <div className="flex justify-between"><dt className="text-zinc-500">Delivery</dt>
-        <dd className="font-bold">Added at checkout</dd></div>
+        <dd className="font-bold">{quote?(quote.deliveryFeeCents===0?"Free":fmt(quote.deliveryFeeCents)):"Added at checkout"}</dd></div>
        <div className="flex justify-between border-t pt-3 text-base">
         <dt className="font-black">Total</dt>
         <dd className="font-black">{fmt(Math.max(0,total-discount))}</dd></div>

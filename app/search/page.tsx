@@ -62,6 +62,7 @@ function SearchInner(){
    <label className="flex-1 min-w-0 flex items-center gap-2 bg-white rounded-full pl-4 pr-2 h-12 border-2 border-violet-500/70 focus-within:border-violet-600">
     <Search size={18} className="text-violet-600 shrink-0"/>
     <input value={input} onChange={e=>setInput(e.target.value)}
+     aria-label="Search products" autoComplete="off"
      placeholder="Search products, brands and deals…"
      className="flex-1 min-w-0 outline-none text-sm bg-transparent"/>
     {input&&<button type="button" aria-label="Clear search"
@@ -166,6 +167,11 @@ function SearchInner(){
     <button className="text-xs underline" onClick={()=>{
       setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);setFreeOnly(false);}}>Clear all</button>
    </div>}
+   {feed.meta?.searchedFor&&q&&feed.meta.searchedFor.toLowerCase()!==q.trim().toLowerCase()&&
+    <p className="mt-3 text-sm font-semibold text-zinc-500">Did you mean{" "}
+     <button onClick={()=>go(feed.meta.searchedFor)}
+      className="font-black text-violet-700 underline">{feed.meta.searchedFor}</button>?
+     {" "}Showing those results below.</p>}
    {(feed.meta?.suggestions?.length>0)&&<div className="mt-3 flex gap-1.5 flex-wrap items-center">
     <span className="text-xs font-black text-zinc-500">Related:</span>
     {feed.meta.suggestions.map((t:string)=>

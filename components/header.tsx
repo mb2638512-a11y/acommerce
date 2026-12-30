@@ -52,7 +52,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
    {cart.length>0&&<div className="p-5 border-t space-y-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
     <p className="text-xs font-bold text-emerald-600 bg-emerald-50 rounded-full px-3 py-1.5 text-center">Delivery fee to {countryName} added at checkout</p>
     <p className="flex justify-between text-sm"><span>Subtotal</span><b>{fmt(total)}</b></p>
-    <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b className="text-emerald-600">Free</b></p>
+    <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b>Added at checkout</b></p>
     <Link href="/checkout" onClick={()=>setCartOpen(false)}><Button size="lg" className="w-full">Checkout · {fmt(total)}</Button></Link>
     <Link href="/cart" onClick={()=>setCartOpen(false)} className="block text-center text-xs font-black text-violet-700 underline">Open full cart page</Link>
     <p className="text-[11px] text-center text-zinc-500">Secure prepaid payment · Order tracking included</p>

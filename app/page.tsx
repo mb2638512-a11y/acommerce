@@ -27,7 +27,7 @@ function HomeInner(){
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(10);
  const [hasMore,setHasMore]=useState(false); const [exhausted,setExhausted]=useState(false); const [cats,setCats]=useState<string[]>([]);
- const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
+ const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [sugTerms,setSugTerms]=useState<string[]>([]); const [showSug,setShowSug]=useState(false);
  const [searchedFor,setSearchedFor]=useState("");
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
  const [topSearches,setTopSearches]=useState<{term:string;count:number|null}[]>([]);
@@ -296,11 +296,17 @@ function HomeInner(){
   });
   return ()=>{live=false;};
  },[personalReady]); // eslint-disable-line
- useEffect(()=>{ if(q.trim().length<2){setSuggest([]);setSugCats([]);return;}
+ useEffect(()=>{ if(q.trim().length<2){setSuggest([]);setSugCats([]);setSugTerms([]);return;}
   const t=setTimeout(()=>{ suggestAbortRef.current?.abort();
    const ac=new AbortController(); suggestAbortRef.current=ac;
    fetch(`/api/products?q=${encodeURIComponent(q)}&limit=6&offset=0`,{signal:ac.signal})
-   .then(r=>r.json()).then(d=>setSuggest(d.products||[])).catch(()=>{});
+   .then(r=>r.json()).then(d=>{ setSuggest(d.products||[]);
+     // AI/smart suggestions + top searches jo likhe hue se milen.
+     const typed=q.trim().toLowerCase();
+     const topMatch=(topSearches||[]).map((t:any)=>t.term)
+      .filter((t:string)=>t.toLowerCase().includes(typed)&&t.toLowerCase()!==typed);
+     setSugTerms([...new Set([...(d.suggestions||[]),...topMatch])]
+      .filter((t:string)=>t.toLowerCase()!==typed).slice(0,5)); }).catch(()=>{});
    fetch(`/api/categories?q=${encodeURIComponent(q.trim())}&limit=5`,{signal:ac.signal})
    .then(r=>r.json()).then(d=>setSugCats(d.categories||[])).catch(()=>{}); },250);
   return ()=>clearTimeout(t); },[q]);
@@ -444,7 +450,7 @@ function HomeInner(){
       <input value={q} onChange={e=>{setQ(e.target.value);setShowSug(true);}}
        onFocus={()=>setShowSug(true)} onBlur={()=>setTimeout(()=>setShowSug(false),200)}
        onKeyDown={e=>{if(e.key==="Enter"&&q.trim()){saveRecent(q);window.location.href=`/search?q=${encodeURIComponent(q.trim())}`;}}}
-       placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent min-w-0"/>
+       aria-label="Search products" autoComplete="off" placeholder="Search products, brands and deals…" className="w-full outline-none text-sm bg-transparent min-w-0"/>
       <button type="button" aria-label="Search by photo" title="Search by photo"
        onClick={()=>fileRef.current?.click()} className="p-1.5 text-violet-600 shrink-0">
        <Camera size={19}/></button>
@@ -464,6 +470,11 @@ function HomeInner(){
        <LayoutGrid size={16} className="text-violet-600 shrink-0"/>
        <span className="flex-1 text-sm font-semibold line-clamp-1">{c.name}</span>
        <span className="text-[11px] font-bold text-zinc-400">Category</span></Link>)}
+      {sugTerms.length>0&&<div className="px-3 py-2 flex flex-wrap gap-1.5 border-b border-violet-50">
+       {sugTerms.map(t=><button key={t}
+        onClick={()=>{saveRecent(t);window.location.href=`/search?q=${encodeURIComponent(t)}`;}}
+        className="rounded-full bg-violet-50 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1">
+        <Search size={11}/>{t}</button>)}</div>}
       {suggest.map((p:any)=><Link key={p.id} href={`/product/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-violet-50">
        <img src={thumb(p.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover bg-zinc-50"/>
        <span className="flex-1 text-sm font-medium line-clamp-1">{p.name}</span><b className="text-sm">{fmt(p.priceCents)}</b></Link>)}

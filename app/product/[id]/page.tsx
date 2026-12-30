@@ -24,6 +24,18 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   :<div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 bg-white rounded-3xl border p-4 sm:p-6 animate-pulse" aria-label="Loading product">
     <div className="aspect-square bg-zinc-100 rounded-2xl"/><div className="space-y-3"><div className="h-4 w-1/4 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded"/><div className="h-4 w-1/2 bg-zinc-100 rounded"/><div className="h-10 w-1/3 bg-zinc-100 rounded"/><div className="h-11 w-full bg-zinc-100 rounded-full"/></div></div>;
  const priceCents=variant?.priceCents||p.priceCents;
+ // Size/color guide sirf asal data se: specs + variant labels.
+ const guideSpecs=(p.specs||[]).filter((sp:any)=>
+  /size|dimension|length|width|height|weight|color|colour|material|fit/i.test(sp.name));
+ const variantWords=[...new Set<string>((p.variants||[]).flatMap((v:any)=>
+  String(v.label||"").split(/[·,/|]/).map((x:string)=>x.trim()).filter(Boolean)))];
+ const sizeWords=variantWords.filter(w=>/^(xs|s|m|l|xl|xxl|xxxl|\d+(\.\d+)?(cm|mm|inch|in)?)$/i.test(w));
+ const colorWords=variantWords.filter(w=>/black|white|red|blue|green|pink|grey|gray|brown|beige|purple|yellow|orange|gold|silver|navy|khaki/i.test(w));
+ const etaText=(()=>{ if(!ship||ship.minDays==null&&ship.maxDays==null) return "";
+  const fmtD=(d:number)=>new Date(Date.now()+d*864e5)
+   .toLocaleDateString(undefined,{day:"numeric",month:"short"});
+  const lo=ship.minDays??ship.maxDays, hi=ship.maxDays??ship.minDays;
+  return lo===hi?`Arrives around ${fmtD(lo)}`:`Arrives ${fmtD(lo)} – ${fmtD(hi)}`; })();
  const cartItem={...p,priceCents,...(variant?{skuId:variant.skuId,variantLabel:variant.label}:{skuId:undefined})};
  const savedPrice=wishItems.find((w:any)=>w.id===p.id)?.priceCents;
  const priceDropped=savedPrice&&p.priceCents<savedPrice;
@@ -103,12 +115,21 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      className={`rounded-full px-3.5 min-h-11 py-1.5 text-xs font-semibold border disabled:opacity-40 ${variant?.skuId===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
      {v.imageUrl&&<img src={thumb(v.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
      {v.label} · {fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
-  <div className="mt-5 flex flex-wrap items-center gap-2.5"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
+  <div className="mt-5 flex flex-wrap items-center gap-2.5"><div className="flex items-center border rounded-full"><button aria-label="Decrease quantity" className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button aria-label="Increase quantity" className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
   <Button size="lg" className="flex-1 sm:flex-none" onClick={()=>openSheet("cart")}>Add to cart</Button><Button size="lg" variant="outline" className="flex-1 sm:flex-none" onClick={()=>openSheet("buy")}>Buy now</Button></div>
+  {(guideSpecs.length>0||sizeWords.length>1||colorWords.length>1)&&
+  <div className="mt-5 border rounded-2xl p-4 text-sm space-y-2">
+   <p className="font-bold">Size & color guide</p>
+   {sizeWords.length>1&&<p className="text-zinc-600">Sizes available: <b className="text-zinc-800">{sizeWords.join(" · ")}</b></p>}
+   {colorWords.length>1&&<p className="text-zinc-600">Colors available: <b className="text-zinc-800">{colorWords.join(" · ")}</b></p>}
+   {guideSpecs.map((sp:any)=><p key={sp.name} className="text-zinc-600 flex justify-between gap-3">
+    <span>{sp.name}</span><b className="text-zinc-800 text-right">{sp.value}</b></p>)}
+   <p className="text-xs text-zinc-500">Between sizes? Check the measurements above, or ask a question below before ordering.</p>
+  </div>}
   <div className="mt-5 border rounded-2xl p-4 text-sm space-y-2">
   <p className="font-bold">Delivery</p>
   <p className="text-zinc-600">Deliver to <b className="text-zinc-800">{countryName}</b></p>
-  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship?`Estimated delivery to ${countryName}: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:`Delivery time to ${countryName} confirmed after order`} {(p.freeDelivery||ship?.freeDelivery||ship?.feeCents===0)?<> · <b className="text-emerald-600">Free delivery</b></>:ship?.feeCents!=null?<> · <b>Delivery fee {fmt(ship.feeCents)}</b></>:<> · <b>Delivery fee added at checkout</b></>}</p>
+  <p className="text-zinc-600">{shipLoading?"Checking delivery time…":ship&&(ship.minDays!=null||ship.maxDays!=null)?`Estimated delivery to ${countryName}: ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days${etaText?` · ${etaText}`:""}`:`Delivery time to ${countryName} confirmed after order`} {(p.freeDelivery||ship?.freeDelivery||ship?.feeCents===0)?<> · <b className="text-emerald-600">Free delivery</b></>:ship?.feeCents!=null?<> · <b>Delivery fee {fmt(ship.feeCents)}</b></>:<> · <b>Delivery fee added at checkout</b></>}</p>
   <p className="text-zinc-500">Delivery fee is added to your order at checkout. Customs duty, if your country charges it, is paid by you.</p>
   {currency!=="USD"&&<p className="text-zinc-500">Prices shown in {currency}{fxStale?" (exchange rate may be a few days old)":""} · you pay in USD at checkout.</p>}
   <p className="text-zinc-500">Secure prepaid payment. Track your order anytime with your Order ID.</p>
@@ -144,9 +165,9 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     ?<p className="text-sm text-zinc-500 mt-4 border-t pt-3">No written reviews on Museshop yet. The rating above is the product's real rating.</p>
     :reviews.map((r,i)=><div key={i} className="border-t py-3 mt-2"><p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span></p><p className="text-sm text-zinc-600">{r.text}</p></div>)}
    <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={async e=>{e.preventDefault(); await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:id,...form})}); setReviews([{...form,createdAt:""},...reviews]); setForm({name:"",stars:5,text:""});}}>
-   <input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Your name" className="h-11 w-full min-w-0 rounded-xl border px-3"/>
-   <select value={form.stars} onChange={e=>setForm({...form,stars:+e.target.value})} className="h-11 w-full min-w-0 rounded-xl border px-3">{[5,4,3,2,1].map(s=><option key={s} value={s}>{s} stars</option>)}</select>
-   <textarea required value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="w-full min-w-0 rounded-xl border px-3 py-2 sm:col-span-2"/><Button className="sm:col-span-2">Post review</Button></form>
+   <input required aria-label="Your name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Your name" className="h-11 w-full min-w-0 rounded-xl border px-3"/>
+   <select aria-label="Your rating" value={form.stars} onChange={e=>setForm({...form,stars:+e.target.value})} className="h-11 w-full min-w-0 rounded-xl border px-3">{[5,4,3,2,1].map(s=><option key={s} value={s}>{s} stars</option>)}</select>
+   <textarea required aria-label="Your review" value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="w-full min-w-0 rounded-xl border px-3 py-2 sm:col-span-2"/><Button className="sm:col-span-2">Post review</Button></form>
   </section>
 
   {/* Product details / specifications asal properties se */}
@@ -163,7 +184,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     :<p className="mt-3 text-sm text-zinc-500">Specifications are confirmed in the product description above.</p>}
    <div className="mt-4 grid sm:grid-cols-3 gap-2 text-sm">
     <p className="border rounded-2xl p-3"><b className="block">Delivery</b>
-     <span className="text-zinc-500">{shipLoading?"Checking delivery time…":ship?`Estimated ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days`:"Confirmed after order"} · Free</span></p>
+     <span className="text-zinc-500">{shipLoading?"Checking delivery time…":ship&&(ship.minDays!=null||ship.maxDays!=null)?`Estimated ${ship.minDays??ship.maxDays}–${ship.maxDays??ship.minDays} days${etaText?` · ${etaText}`:""}`:"Confirmed after order"} · {(p.freeDelivery||ship?.freeDelivery||ship?.feeCents===0)?"Free delivery":ship?.feeCents!=null?`Delivery fee ${fmt(ship.feeCents)}`:"Delivery fee added at checkout"}</span></p>
     <p className="border rounded-2xl p-3"><b className="block">Returns & refund</b>
      <span className="text-zinc-500">Non-delivery, wrong or damaged item: reship or full refund.</span></p>
     <p className="border rounded-2xl p-3"><b className="block">Payment</b>
@@ -187,9 +208,9 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      const d=await r.json().catch(()=>({}));
      if(r.ok){ setQMsg(d.message||"Question sent."); setQForm({name:"",question:""}); }
      else setQMsg(d.error||"Could not send your question.");}}>
-    <input value={qForm.name} onChange={e=>setQForm({...qForm,name:e.target.value})}
+    <input aria-label="Your name (optional)" value={qForm.name} onChange={e=>setQForm({...qForm,name:e.target.value})}
      placeholder="Your name (optional)" className="h-11 w-full min-w-0 rounded-xl border px-3"/>
-    <textarea required value={qForm.question} maxLength={500}
+    <textarea required aria-label="Your question" value={qForm.question} maxLength={500}
      onChange={e=>setQForm({...qForm,question:e.target.value})}
      placeholder="Ask about size, quality, delivery…" className="w-full min-w-0 rounded-xl border px-3 py-2"/>
     <Button>Ask question</Button>
@@ -203,7 +224,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <span className="w-12 h-12 rounded-2xl grad text-white grid place-items-center"><Store size={22}/></span>
     <div className="flex-1 min-w-0">
      <p className="font-black">Museshop</p>
-     <p className="text-xs text-zinc-500">Quality products, honest prices · Free worldwide delivery · Order tracking on every parcel</p>
+     <p className="text-xs text-zinc-500">Quality products, honest prices · Worldwide delivery, fee shown at checkout · Order tracking on every parcel</p>
     </div>
     <Link href="/"><Button variant="outline">Visit store</Button></Link>
    </div>
@@ -233,7 +254,14 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    </div>
    <div className="mt-3 flex items-center gap-3 flex-wrap">
     <p className="font-black">Total: {fmt(priceCents*qty+related.slice(0,2)
-      .filter((r:any)=>bundle.includes(r.id)).reduce((sum:number,r:any)=>sum+r.priceCents,0))}</p>
+      .filter((r:any)=>bundle.includes(r.id)).reduce((sum:number,r:any)=>sum+r.priceCents,0))}
+     {(()=>{ const save=[{compareAtCents:p.compareAtCents,priceCents},
+       ...related.slice(0,2).filter((r:any)=>bundle.includes(r.id))]
+       .reduce((sum:number,r:any)=>sum+Math.max(0,(r.compareAtCents||0)-r.priceCents),0);
+       return save>0?<span className="ml-2 text-sm font-black text-emerald-600">
+        You save {fmt(save)} vs list price</span>:null; })()}</p>
+    <button onClick={()=>setBundle(related.slice(0,2).map((r:any)=>r.id))}
+     className="text-xs font-black text-violet-700 underline">Select all</button>
     <Button onClick={()=>{ add(cartItem,qty,false);
       related.slice(0,2).filter((r:any)=>bundle.includes(r.id)).forEach((r:any)=>add(r,1,false));
       toast("Added to cart"); }}>Add selected to cart</Button>
@@ -279,9 +307,9 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
     <div className="mt-4 flex items-center justify-between">
      <p className="font-bold text-sm">Quantity</p>
      <div className="flex items-center border rounded-full">
-      <button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
+      <button aria-label="Decrease quantity" className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button>
       <span className="w-8 text-center font-bold">{qty}</span>
-      <button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button>
+      <button aria-label="Increase quantity" className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button>
      </div>
     </div>
     <Button size="lg" className="mt-5 w-full" onClick={confirmSheet}>

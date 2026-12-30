@@ -123,3 +123,10 @@ html.dark .bottom-nav { background:#1d1a2b; border-top-color:#383254;
 html.dark .nav-active .nav-pill { background:#2a2145; color:#c4b5fd; }
 .empty-state { border:1.5px dashed #e9e2fb; border-radius:1.5rem; background:#fff; }
 html.dark .empty-state { border-color:#383254; background:#1d1a2b; }
+
+/* Accessibility: halka text contrast behtar, focus saaf dikhe. */
+.text-zinc-400 { color:#6b7280; }
+button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline:3px solid #7c3aed; outline-offset:2px; border-radius:.5rem; }
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto !important;} }

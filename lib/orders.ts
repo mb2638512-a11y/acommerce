@@ -36,7 +36,7 @@ export async function getD1(): Promise<D1 | null> {
       // Migration-safe columns: batch mein ek fail ho to alag try neeche.
       if (db.batch) { try { await db.batch(stmts); } catch { await stmts[0].run(); } }
       else await stmts[0].run();
-      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT", "subtotal_cents INTEGER", "discount_cents INTEGER", "delivery_fee_cents INTEGER"]) {
+      for (const col of ["paid_at TEXT", "admin_note TEXT", "supplier_paid_at TEXT", "note TEXT", "subtotal_cents INTEGER", "discount_cents INTEGER", "delivery_fee_cents INTEGER", "gift INTEGER", "gift_recipient TEXT", "gift_message TEXT", "gift_hide_prices INTEGER"]) {
         try { await db.prepare(`ALTER TABLE orders ADD COLUMN ${col}`).run(); } catch { /* column already hai */ }
       }
       return true;
@@ -49,7 +49,7 @@ const rowToOrder = (r: any): Order => ({
   id: r.id, items: JSON.parse(r.items || "[]"), totalCents: r.total_cents,
   payment: r.payment, status: r.status, name: r.name, phone: r.phone,
   address: r.address, city: r.city || "", country: r.country || "PK",
-  coupon: r.coupon || undefined, note: r.note || undefined, supplierOrderId: r.supplier_order_id || undefined,
+  coupon: r.coupon || undefined, note: r.note || undefined, gift: !!r.gift, giftRecipient: r.gift_recipient || undefined, giftMessage: r.gift_message || undefined, giftHidePrices: !!r.gift_hide_prices, supplierOrderId: r.supplier_order_id || undefined,
   trackingNumber: r.tracking_number || undefined,
   trackingStatus: r.tracking_status || undefined,
   freightCents: r.freight_cents ?? undefined,
@@ -64,15 +64,15 @@ export async function saveOrder(order: Order): Promise<"d1" | "file"> {
   const db = await getD1();
   if (db) {
     try {
-      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,note,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at,subtotal_cents,discount_cents,delivery_fee_cents)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      await db.prepare(`INSERT INTO orders (id,items,total_cents,payment,status,name,phone,address,city,country,coupon,note,supplier_order_id,tracking_number,tracking_status,freight_cents,paid_at,admin_note,created_at,subtotal_cents,discount_cents,delivery_fee_cents,gift,gift_recipient,gift_message,gift_hide_prices)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(order.id, JSON.stringify(order.items), order.totalCents, order.payment,
           order.status, order.name, order.phone, order.address, order.city,
           order.country || "PK", order.coupon || null, order.note || null, order.supplierOrderId || null,
           order.trackingNumber || null, order.trackingStatus || null,
           order.freightCents ?? null, order.paidAt || null, order.adminNote || null,
           order.createdAt, order.subtotalCents ?? null, order.discountCents ?? null,
-          order.deliveryFeeCents ?? null).run();
+          order.deliveryFeeCents ?? null, order.gift ? 1 : 0, order.giftRecipient || null, order.giftMessage || null, order.giftHidePrices ? 1 : 0).run();
       return "d1";
     } catch { /* D1 fail ho to file fallback, order gum nahi hona chahiye */ }
   }

@@ -1,15 +1,15 @@
 "use client"; import { use, useEffect, useState } from "react"; import Link from "next/link"; import { Star, ShieldCheck, Truck, RotateCcw, PackageSearch, X, ZoomIn, Heart, Share2, Store, MessageCircleQuestion, BellRing, Check, Play, Link2, MessageCircle } from "lucide-react";
 import { readInterests, sortByScore } from "@/lib/personal";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils";
-export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:""}); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [shareMenu,setShareMenu]=useState(false); const [showVideo,setShowVideo]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
+export default function Product({params}:{params:Promise<{id:string}>}){ const {id}=use(params); const [p,setP]=useState<any>(null); const [related,setRelated]=useState<any[]>([]); const [reviews,setReviews]=useState<any[]>([]); const [qty,setQty]=useState(1); const [img,setImg]=useState(""); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(true);  const [form,setForm]=useState({name:"",stars:5,text:"",orderId:""}); const [reviewSummary,setReviewSummary]=useState<any>(null); const [reviewMsg,setReviewMsg]=useState(""); const [helped,setHelped]=useState<string[]>([]); const [qSearch,setQSearch]=useState(""); const [variant,setVariant]=useState<any>(null); const [more,setMore]=useState<any[]>([]); const [sheet,setSheet]=useState<null|"cart"|"buy">(null); const [questions,setQuestions]=useState<any[]>([]); const [qForm,setQForm]=useState({name:"",question:""}); const [qMsg,setQMsg]=useState(""); const [shared,setShared]=useState(false); const [shareMenu,setShareMenu]=useState(false); const [showVideo,setShowVideo]=useState(false); const [zoom,setZoom]=useState(false); const [titleMore,setTitleMore]=useState(false); const [descMore,setDescMore]=useState(false); const [detailMore,setDetailMore]=useState(false); const [activeTab,setActiveTab]=useState("overview"); const [bundle,setBundle]=useState<string[]>([]); const [notFound,setNotFound]=useState(false); const {add,wish,wishItems=[],toggleWish,toast,dataSaver,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore();
  useEffect(()=>{ const pid=id.replace(/[^0-9]/g,""); if(!pid){setShipLoading(false);return;} setShip(null); setShipLoading(true); let live=true; fetch(`/api/delivery?id=${pid}&qty=${qty}&country=${country}`).then(r=>r.json()).then(d=>{if(live){setShip(d.estimate||d.deliveryChargeCents!=null?{...(d.estimate||{}),freeDelivery:d.freeDelivery,feeCents:d.deliveryChargeCents}:null);setShipLoading(false);}}).catch(()=>{if(live){setShip(null);setShipLoading(false);}}); return ()=>{live=false;}; },[id,qty,country]);
  useEffect(()=>{ if(!p?.id)return; try{
    const prev=JSON.parse(localStorage.getItem("ms-recent-viewed")||"[]");
    const next=[{id:p.id,name:p.name,priceCents:p.priceCents,compareAtCents:p.compareAtCents,
-     imageUrl:p.imageUrl,rating:p.rating,soldCount:p.soldCount,category:p.category},
+     imageUrl:p.imageUrl,rating:p.rating,soldCount:p.soldCount,category:p.category,viewedAt:new Date().toISOString()},
      ...prev.filter((x:any)=>x.id!==p.id)].slice(0,12);
    localStorage.setItem("ms-recent-viewed",JSON.stringify(next)); }catch{} },[p?.id]);
- useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); const ints=readInterests(); setRelated(sortByScore(d.related||[],ints)); setMore(sortByScore(d.moreToLove||[],ints)); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>setReviews(d.reviews||[]));
+ useEffect(()=>{ fetch(`/api/products?id=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>{ setP(d.product||null); const ints=readInterests(); setRelated(sortByScore(d.related||[],ints)); setMore(sortByScore(d.moreToLove||[],ints)); if(!d.product)setNotFound(true); }).catch(()=>setNotFound(true)); fetch(`/api/reviews?productId=${id}`).then(r=>r.json()).then(d=>{setReviews(d.reviews||[]);setReviewSummary(d.summary||null);}).catch(()=>{}); try{setHelped(JSON.parse(localStorage.getItem("ms-review-helped")||"[]"));}catch{}
  fetch(`/api/questions?productId=${encodeURIComponent(id)}`).then(r=>r.json()).then(d=>setQuestions(d.questions||[])).catch(()=>{}); },[id]);
  useEffect(()=>{ if(!p?.id)return;
    const ids=["overview","ratings","details","recommend"];
@@ -161,13 +161,48 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
      <p className="text-zinc-500">{p.freeDelivery?"Free delivery":"Delivery fee added at checkout"} · Secure prepaid payment</p>
     </div>
    </div>
+   {reviewSummary?.count>0&&<div className="mt-4 border-t pt-4 grid sm:grid-cols-[auto_1fr] gap-5 items-center">
+    <div className="text-center"><p className="text-3xl font-black">{reviewSummary.average}</p>
+     <p className="text-xs text-zinc-500">Museshop reviews average</p>
+     {reviewSummary.verifiedCount>0&&<p className="text-xs font-bold text-emerald-700 mt-1">{reviewSummary.verifiedCount} verified purchase{reviewSummary.verifiedCount>1?"s":""}</p>}</div>
+    <div className="grid gap-1">{reviewSummary.distribution.map((d:any)=>
+     <div key={d.stars} className="flex items-center gap-2 text-xs font-bold">
+      <span className="w-7">{d.stars} ★</span>
+      <span className="flex-1 h-2 rounded-full bg-zinc-100 overflow-hidden">
+       <span className="block h-full grad" style={{width:`${reviewSummary.count?Math.round(d.count/reviewSummary.count*100):0}%`}}/></span>
+      <span className="w-8 text-right text-zinc-500">{d.count}</span></div>)}</div>
+   </div>}
    {reviews.length===0
     ?<p className="text-sm text-zinc-500 mt-4 border-t pt-3">No written reviews on Museshop yet. The rating above is the product's real rating.</p>
-    :reviews.map((r,i)=><div key={i} className="border-t py-3 mt-2"><p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span></p><p className="text-sm text-zinc-600">{r.text}</p></div>)}
-   <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={async e=>{e.preventDefault(); await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:id,...form})}); setReviews([{...form,createdAt:""},...reviews]); setForm({name:"",stars:5,text:""});}}>
+    :reviews.map((r:any)=><div key={r.id} className="border-t py-3 mt-2">
+      <p className="font-bold text-sm">{r.name} <span className="text-amber-500">{"★".repeat(r.stars)}</span>
+       {r.verified&&<span className="ml-2 text-[11px] font-black text-emerald-700 bg-emerald-50 rounded-full px-2 py-0.5">Verified purchase</span>}
+       {r.createdAt&&<span className="ml-2 text-xs font-normal text-zinc-400">{new Date(r.createdAt).toLocaleDateString()}</span>}</p>
+      <p className="text-sm text-zinc-600 mt-1">{r.text}</p>
+      <button disabled={helped.includes(r.id)} onClick={async()=>{
+        const res=await fetch("/api/reviews",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:r.id})});
+        if(res.ok){ const next=[...helped,r.id]; setHelped(next);
+          try{localStorage.setItem("ms-review-helped",JSON.stringify(next));}catch{}
+          setReviews((cur:any[])=>cur.map(x=>x.id===r.id?{...x,helpful:(x.helpful||0)+1}:x)); } }}
+       className="mt-2 text-xs font-black text-violet-700 underline disabled:text-zinc-400 disabled:no-underline">
+       Helpful{r.helpful?` (${r.helpful})`:""}</button></div>)}
+   <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={async e=>{e.preventDefault(); setReviewMsg("");
+     const res=await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:id,...form})});
+     const d=await res.json().catch(()=>({}));
+     if(res.ok&&d.review){ setReviews([d.review,...reviews]);
+       setReviewSummary((cur:any)=>{ const all=[d.review,...reviews];
+         return {count:all.length,average:Math.round(all.reduce((x:number,r:any)=>x+r.stars,0)/all.length*10)/10,
+          distribution:[5,4,3,2,1].map(stars=>({stars,count:all.filter((r:any)=>r.stars===stars).length})),
+          verifiedCount:all.filter((r:any)=>r.verified).length}; });
+       setForm({name:"",stars:5,text:"",orderId:""});
+       setReviewMsg(d.review.verified?"Review posted — verified purchase.":"Review posted. Thank you!"); }
+     else setReviewMsg(d.error||"Could not post your review.");}}>
    <input required aria-label="Your name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Your name" className="h-11 w-full min-w-0 rounded-xl border px-3"/>
    <select aria-label="Your rating" value={form.stars} onChange={e=>setForm({...form,stars:+e.target.value})} className="h-11 w-full min-w-0 rounded-xl border px-3">{[5,4,3,2,1].map(s=><option key={s} value={s}>{s} stars</option>)}</select>
-   <textarea required aria-label="Your review" value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="w-full min-w-0 rounded-xl border px-3 py-2 sm:col-span-2"/><Button className="sm:col-span-2">Post review</Button></form>
+   <textarea required aria-label="Your review" value={form.text} maxLength={800} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Write your review…" className="w-full min-w-0 rounded-xl border px-3 py-2 sm:col-span-2"/>
+   <input aria-label="Order ID for verified purchase (optional)" value={form.orderId} onChange={e=>setForm({...form,orderId:e.target.value})} placeholder="Order ID (optional — for Verified purchase badge)" className="h-11 w-full min-w-0 rounded-xl border px-3 sm:col-span-2"/>
+   <Button className="sm:col-span-2">Post review</Button>
+   {reviewMsg&&<p className="text-sm font-semibold text-violet-700 sm:col-span-2">{reviewMsg}</p>}</form>
   </section>
 
   {/* Product details / specifications asal properties se */}
@@ -196,12 +231,20 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   <section className="mt-6 bg-white rounded-3xl border p-5">
    <h2 className="font-black text-lg flex items-center gap-2">
     <MessageCircleQuestion size={20} className="text-violet-600"/>Questions about this product</h2>
+   {questions.length>0&&<p className="text-xs font-bold text-zinc-500 mt-1">{questions.length} answered question{questions.length>1?"s":""}</p>}
+   {questions.length>2&&<input aria-label="Search answered questions" value={qSearch}
+     onChange={e=>setQSearch(e.target.value)} placeholder="Search answered questions…"
+     className="mt-3 h-11 w-full rounded-xl border px-3"/>}
    {questions.length===0
     ?<p className="text-sm text-zinc-500 mt-2">No answered questions yet. Ask below and we will reply here.</p>
-    :questions.map((q:any)=><div key={q.id} className="border-t py-3 mt-2">
-      <p className="text-sm"><b>Q:</b> {q.question} <span className="text-zinc-400">— {q.name}</span></p>
+    :(()=>{ const shown=questions.filter((q:any)=>!qSearch.trim()||
+        `${q.question} ${q.answer}`.toLowerCase().includes(qSearch.trim().toLowerCase()));
+      return shown.length===0
+       ?<p className="text-sm text-zinc-500 mt-3">No answered question matches that search. Ask below and we will reply here.</p>
+       :shown.map((q:any)=><div key={q.id} className="border-t py-3 mt-2">
+      <p className="text-sm"><b>Q:</b> {q.question} <span className="text-zinc-400">— {q.name}{q.createdAt?` · ${new Date(q.createdAt).toLocaleDateString()}`:""}</span></p>
       <p className="text-sm text-zinc-600 mt-1"><b className="text-violet-700">Museshop:</b> {q.answer}</p>
-     </div>)}
+     </div>); })()}
    <form className="mt-4 grid gap-2" onSubmit={async e=>{e.preventDefault(); setQMsg("");
      const r=await fetch("/api/questions",{method:"POST",headers:{"Content-Type":"application/json"},
        body:JSON.stringify({productId:id,...qForm})});

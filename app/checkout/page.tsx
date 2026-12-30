@@ -1,6 +1,6 @@
-"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet, TicketPercent, X, ShieldCheck, PackageSearch, RotateCcw } from "lucide-react";
+"use client"; import { useEffect, useState } from "react"; import Link from "next/link"; import { CreditCard, Landmark, Trash2, Wallet, TicketPercent, X, ShieldCheck, PackageSearch, RotateCcw, Gift } from "lucide-react";
 import { Button } from "@/components/ui/button"; import { useStore } from "@/components/store"; import { thumb } from "@/lib/utils"; import { COUNTRIES } from "@/lib/countries";
-export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2)}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:""}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [quote,setQuote]=useState<any>(null); const [quoteLoading,setQuoteLoading]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({}); const [coupons,setCoupons]=useState<any[]>([]);
+export default function Checkout(){ const {cart,setCart,total,setQty,remove,country="PK",countryName="Pakistan",currency="PKR",fxStale=false,fmt=(c:number)=>"$"+(c/100).toFixed(2),fmtUsd=(c:number)=>"$"+(c/100).toFixed(2),t=(k:string)=>k}=useStore(); const [f,setF]=useState({name:"",phone:"",address:"",city:"",country:"PK",coupon:"",note:"",gift:false,giftRecipient:"",giftMessage:"",giftHidePrices:false}); const [savedAddr,setSavedAddr]=useState<any[]>([]); const [saveAddr,setSaveAddr]=useState(true); const [pay,setPay]=useState(""); const [done,setDone]=useState<any>(null); const [err,setErr]=useState(""); const [disc,setDisc]=useState(0); const [methods,setMethods]=useState<any>(null); const [ship,setShip]=useState<any>(null); const [shipLoading,setShipLoading]=useState(false); const [busy,setBusy]=useState(false); const [quote,setQuote]=useState<any>(null); const [quoteLoading,setQuoteLoading]=useState(false); const [fieldErr,setFieldErr]=useState<Record<string,string>>({}); const [coupons,setCoupons]=useState<any[]>([]);
  useEffect(()=>{ try{ setSavedAddr(JSON.parse(localStorage.getItem("ms-addresses")||"[]")); }catch{} },[]);
  // Coupon finder: asal active coupons, behtreen khud suggest.
  useEffect(()=>{ fetch("/api/coupons").then(r=>r.json())
@@ -121,8 +121,29 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
    </div>}
    <div className="flex gap-2"><input aria-label="Coupon code" placeholder="Coupon code" value={f.coupon} onChange={e=>setF({...f,coupon:e.target.value})} className="h-11 flex-1 rounded-xl border px-3 uppercase"/>
    <Button type="button" variant="outline" onClick={async()=>{const r=await fetch("/api/coupons",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:f.coupon})}); const d=await r.json(); if(r.ok){setDisc(d.percent);setErr("");}else{setDisc(0);setErr("Invalid coupon");}}}>Apply</Button></div>
-   <textarea aria-label="Order note (optional)" placeholder="Order note (optional) — e.g. gift, call before delivery" value={f.note} maxLength={300}
+   <textarea aria-label="Order note (optional)" placeholder="Order note (optional) — e.g. call before delivery" value={f.note} maxLength={300}
     onChange={e=>setF({...f,note:e.target.value})} className="rounded-xl border px-3 py-2 sm:col-span-2"/>
+   <fieldset className="sm:col-span-2 border border-violet-100 rounded-2xl p-3.5 grid gap-2.5">
+    <label className="flex items-center gap-2 text-sm font-black">
+     <input type="checkbox" checked={f.gift}
+      onChange={e=>setF({...f,gift:e.target.checked})} className="accent-violet-600"/>
+     <Gift size={17} className="text-violet-600"/>{t("giftOrder")}</label>
+    {f.gift&&<>
+     <input aria-label={t("giftRecipient")} placeholder={t("giftRecipient")}
+      value={f.giftRecipient} maxLength={120}
+      onChange={e=>setF({...f,giftRecipient:e.target.value})}
+      className="h-11 rounded-xl border px-3"/>
+     <textarea aria-label={t("giftMessage")} placeholder={t("giftMessage")}
+      value={f.giftMessage} maxLength={300}
+      onChange={e=>setF({...f,giftMessage:e.target.value})}
+      className="rounded-xl border px-3 py-2"/>
+     <label className="flex items-center gap-2 text-sm font-medium">
+      <input type="checkbox" checked={f.giftHidePrices}
+       onChange={e=>setF({...f,giftHidePrices:e.target.checked})}
+       className="accent-violet-600"/>{t("giftHidePrices")}</label>
+     <p className="text-xs text-zinc-500">{t("giftNote")}</p>
+    </>}
+   </fieldset>
    <label className="sm:col-span-2 flex items-center gap-2 text-sm font-medium">
     <input type="checkbox" checked={saveAddr} onChange={e=>setSaveAddr(e.target.checked)} className="accent-violet-600"/>
     Save this address on this device for next time</label>

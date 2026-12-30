@@ -3,6 +3,7 @@ import { usePathname } from "next/navigation";
 import { blendKbps, decideSaver, kbpsFrom, kbpsFromType, transferKbps } from "@/lib/net";
 import { countryInfo, isSupportedCountry } from "@/lib/countries";
 import { money } from "@/lib/utils";
+import { translate, type Lang, type UiKey } from "@/lib/i18n";
 export type CartItem={id:string;name:string;priceCents:number;imageUrl:string;qty:number;skuId?:string;variantLabel?:string};
 export type WishItem={id:string;name:string;priceCents:number;imageUrl:string;rating?:number;soldCount?:number;category?:string;addedAt:string};
 const Ctx=createContext<any>(null);
@@ -13,6 +14,9 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const [wishItems,setWishItems]=useState<WishItem[]>([]);
  const [saved,setSaved]=useState<CartItem[]>([]);
  const [compare,setCompare]=useState<any[]>([]);
+ const [lang,setLangState]=useState<Lang>("en");
+ const setLang=(l:Lang)=>{ setLangState(l); try{localStorage.setItem("ms-lang",l); document.documentElement.lang=l==="ur"?"ur":"en";}catch{} };
+ const t=(k:UiKey)=>translate(lang,k);
  const [cartOpen,setCartOpen]=useState(false);
  // Mulk/currency backend khud pehchanta hai (Cloudflare cf-ipcountry) —
  // user ko koi selector/option nahi. Har API request par backend wahi
@@ -162,7 +166,7 @@ export function StoreProvider({children}:{children:React.ReactNode}){
  const toast=(text:string)=>{ const id=++toastId.current;
    setToasts(t=>[...t.slice(-2),{id,text}]);
    setTimeout(()=>setToasts(t=>t.filter(x=>x.id!==id)),2600); };
- useEffect(()=>{ setCart(load("ms-cart",[])); setWish(load("ms-wish",[]));
+ useEffect(()=>{ try{ const l=localStorage.getItem("ms-lang"); if(l==="ur"){ setLangState("ur"); document.documentElement.lang="ur"; } }catch{} setCart(load("ms-cart",[])); setWish(load("ms-wish",[]));
    setWishItems(load("ms-wish-items",[])); setSaved(load("ms-saved-later",[]));
    const cmp=load("ms-compare",[]); setCompare(cmp);
    // Compare ki purani saved qeemat nahi chalegi (rate audit): asal
@@ -171,7 +175,7 @@ export function StoreProvider({children}:{children:React.ReactNode}){
      fetch(`/api/products?id=${encodeURIComponent(c.id)}`).then(r=>r.json())
        .then(d=>d.product?{...c,priceCents:d.product.priceCents,
          compareAtCents:d.product.compareAtCents,rating:d.product.rating,
-         soldCount:d.product.soldCount}:c).catch(()=>c)))
+         soldCount:d.product.soldCount,category:d.product.category,brand:d.product.brand,stock:d.product.stock,deliveryDays:d.product.deliveryDays,freeDelivery:d.product.freeDelivery}:c).catch(()=>c)))
      .then(fresh=>setCompare((cur:any[])=>cur.map(c=>
        fresh.find((f:any)=>f.id===c.id)||c))); },[]);
  useEffect(()=>{ try{localStorage.setItem("ms-cart",JSON.stringify(cart));
@@ -215,12 +219,12 @@ export function StoreProvider({children}:{children:React.ReactNode}){
    if(compare.length>=3){ toast("Compare up to 3 products"); return; }
    setCompare(c=>[...c,{id:p.id,name:p.name,priceCents:p.priceCents,
      compareAtCents:p.compareAtCents,imageUrl:p.imageUrl,rating:p.rating,
-     soldCount:p.soldCount,category:p.category,brand:p.brand}]);
+     soldCount:p.soldCount,category:p.category,brand:p.brand,stock:p.stock,deliveryDays:p.deliveryDays,freeDelivery:p.freeDelivery}]);
    toast("Added to compare");
  };
  return <Ctx.Provider value={{cart,setCart,add,setQty,remove,cartOpen,setCartOpen,
    saved,saveForLater,moveToCart,removeSaved,
-   wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,
+   wish,wishItems,toggleWish,compare,setCompare,toggleCompare,toast,lang,setLang,t,
    dataSaver,country,countryName:info.name,currency:info.currency,
    fxRate:fx.rate,fxDate:fx.date,fxStale:fx.stale,fmt,fmtUsd:money,
    count:cart.reduce((s,i)=>s+i.qty,0),

@@ -1,5 +1,5 @@
-"use client"; import Link from "next/link";
-import { Scale, Trash2, ShoppingCart, Heart } from "lucide-react";
+"use client"; import { useState } from "react"; import Link from "next/link";
+import { Scale, Trash2, ShoppingCart, Heart, Trophy } from "lucide-react";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button";
 import { discOf } from "@/components/product-card";
@@ -8,6 +8,7 @@ import { discOf } from "@/components/product-card";
 // add to cart, wishlist, remove. Floating compare bar bhi barkarar hai.
 export default function Compare(){
  const {compare=[],setCompare,toggleCompare,add,toggleWish,wish=[],fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan"}=useStore()||{};
+ const [diffOnly,setDiffOnly]=useState(false);
  const rows:[string,(p:any)=>string][]=[
   ["Price",p=>fmt(p.priceCents)],
   ["Discount",p=>discOf(p)?`-${discOf(p)}%`:"—"],
@@ -15,8 +16,16 @@ export default function Compare(){
   ["Sold",p=>p.soldCount?Number(p.soldCount).toLocaleString():"—"],
   ["Category",p=>p.category||"—"],
   ["Brand",p=>p.brand||"—"],
-  ["Delivery",()=>`Delivery to ${countryName} included in price`],
+  ["Stock",p=>p.stock!=null?`${p.stock} in stock`:"—"],
+  ["Delivery",p=>p.freeDelivery?`Free delivery to ${countryName}`
+    :p.deliveryDays?`${p.deliveryDays} · fee added at checkout`
+    :"Delivery fee added at checkout"],
  ];
+ const bestPrice=compare.length>1?Math.min(...compare.map((p:any)=>p.priceCents)):null;
+ const bestRating=compare.length>1?Math.max(...compare.map((p:any)=>p.rating||0)):null;
+ const mostSold=compare.length>1?Math.max(...compare.map((p:any)=>p.soldCount||0)):null;
+ const shownRows=diffOnly?rows.filter(([,fn])=>
+   new Set(compare.map((p:any)=>fn(p))).size>1):rows;
  return <div className="pb-4">
   <PageHead title="Compare products"
    sub="Tick Compare on any product card to add it here (up to 3)."
@@ -41,6 +50,11 @@ export default function Compare(){
          <img src={thumb(p.imageUrl,350)} alt="" loading="lazy" decoding="async"
           className="w-full max-w-[180px] aspect-square object-cover rounded-2xl bg-zinc-50"/>
          <span className="block mt-2 font-semibold line-clamp-2">{p.name}</span></Link>
+        <span className="mt-1.5 flex gap-1 flex-wrap">
+         {bestPrice!==null&&p.priceCents===bestPrice&&<span className="inline-flex items-center gap-1 text-[10px] font-black bg-emerald-50 text-emerald-700 rounded-full px-2 py-0.5"><Trophy size={11}/>Lowest price</span>}
+         {bestRating!==null&&bestRating>0&&p.rating===bestRating&&<span className="text-[10px] font-black bg-amber-50 text-amber-700 rounded-full px-2 py-0.5">Top rated</span>}
+         {mostSold!==null&&mostSold>0&&p.soldCount===mostSold&&<span className="text-[10px] font-black bg-violet-50 text-violet-700 rounded-full px-2 py-0.5">Most sold</span>}
+        </span>
         <span className="mt-2 flex gap-1.5 flex-wrap">
          <Button size="sm" onClick={()=>add?.(p,1,true)}>
           <ShoppingCart size={13}/>Add</Button>
@@ -54,12 +68,16 @@ export default function Compare(){
         </span></th>)}
       </tr></thead>
       <tbody>
-       {rows.map(([label,fn])=><tr key={label} className="border-t border-violet-50">
+       {shownRows.map(([label,fn])=><tr key={label} className="border-t border-violet-50">
         <td className="p-2 font-bold text-zinc-500">{label}</td>
         {compare.map((p:any)=><td key={p.id} className="p-2 font-semibold">{fn(p)}</td>)}
        </tr>)}
       </tbody>
      </table>
+     {compare.length>1&&<label className="mt-4 flex items-center gap-2 text-sm font-bold">
+      <input type="checkbox" checked={diffOnly}
+       onChange={e=>setDiffOnly(e.target.checked)} className="accent-violet-600"/>
+      Show differences only</label>}
      {compare.length<3&&<p className="mt-4 text-xs text-zinc-500">
       You can add {3-compare.length} more product{3-compare.length>1?"s":""} to compare.</p>}
     </div>}

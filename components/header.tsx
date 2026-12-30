@@ -1,17 +1,22 @@
-"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome"; import { Logo } from "./logo";
-export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved,countryName="Pakistan",fmt=(c:number)=>"$"+(c/100).toFixed(2)}=s;
+"use client"; import Link from "next/link"; import { ShoppingBag, Heart, PackageSearch, ShieldCheck, X, Trash2, Truck } from "lucide-react"; import { useStore } from "./store"; import { thumb } from "@/lib/utils"; import { Button } from "@/components/ui/button"; import { ThemeToggle } from "./chrome"; import { Logo } from "./logo"; import { Notifications } from "./notifications";
+export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,cartOpen,setCartOpen,setQty,remove,wish=[],saved=[],saveForLater,moveToCart,removeSaved,countryName="Pakistan",fmt=(c:number)=>"$"+(c/100).toFixed(2),lang="en",setLang,t=(k:string)=>k}=s;
  return <><header className="sticky top-0 z-40 glass header-bar"><div className="mx-auto max-w-7xl px-3 sm:px-6 h-14 flex items-center gap-3">
  <Logo/>
  <span className="hidden md:inline-flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck size={14}/> Secure shopping</span>
  <nav className="hidden lg:flex items-center gap-4 ml-6 text-sm font-bold">
- <Link href="/deals" className="hover:text-violet-700">Deals</Link>
- <Link href="/free-delivery" className="hover:text-violet-700">Free Delivery</Link>
- <Link href="/categories" className="hover:text-violet-700">Categories</Link>
- <Link href="/vouchers" className="hover:text-violet-700">Vouchers</Link>
- <Link href="/recent" className="hover:text-violet-700">Recently viewed</Link>
- <Link href="/compare" className="hover:text-violet-700">Compare</Link>
+ <Link href="/deals" className="hover:text-violet-700">{t("deals")}</Link>
+ <Link href="/free-delivery" className="hover:text-violet-700">{t("freeDelivery")}</Link>
+ <Link href="/categories" className="hover:text-violet-700">{t("categories")}</Link>
+ <Link href="/vouchers" className="hover:text-violet-700">{t("vouchers")}</Link>
+ <Link href="/recent" className="hover:text-violet-700">{t("recent")}</Link>
+ <Link href="/compare" className="hover:text-violet-700">{t("compare")}</Link>
  </nav>
  <nav className="ml-auto flex items-center gap-1 text-sm">
+ <button onClick={()=>setLang?.(lang==="ur"?"en":"ur")}
+   aria-label="Language: English or Roman Urdu"
+   className="h-9 rounded-full border border-violet-100 px-2.5 text-[11px] font-black hover:bg-violet-50">
+   {lang==="ur"?"EN":"Roman Urdu"}</button>
+ <Notifications/>
  <ThemeToggle/>
  <Link href="/track" className="h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
  <Link href="/wishlist" className="relative h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50" aria-label="Wishlist"><Heart size={20}/>{wish.length>0&&<span className="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{wish.length}</span>}</Link>

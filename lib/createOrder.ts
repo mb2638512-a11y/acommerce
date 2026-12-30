@@ -99,6 +99,10 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
   const country = /^[A-Z]{2}$/.test(String(b?.country || "").toUpperCase())
     ? String(b.country).toUpperCase() : "PK";
   const rawItems = Array.isArray(b?.items) ? b.items.slice(0, 50) : [];
+  const gift = !!b?.gift;
+  const giftRecipient = gift ? cleanText(b?.giftRecipient, 120) || undefined : undefined;
+  const giftMessage = gift ? cleanText(b?.giftMessage, 300) || undefined : undefined;
+  const giftHidePrices = gift && !!b?.giftHidePrices;
   if (!rawItems.length) return { error: "Your cart is empty", status: 400 };
   if (name.length < 2) return { error: "Please enter your full name", status: 400 };
   if (!/^[+()\d][\d\s()+-]{6,19}$/.test(phone))
@@ -119,7 +123,7 @@ export async function createOrder(b: any, payment: "card" | "bank" | "paypal" | 
     id: "MS" + crypto.randomBytes(6).toString("hex").toUpperCase(),
     items, totalCents: total, payment, status: "pending",
     name, phone, address, city, country,
-    coupon: coupon?.code, note: cleanText(b?.note,300)||undefined, createdAt: new Date().toISOString(),
+    coupon: coupon?.code, gift, giftRecipient, giftMessage, giftHidePrices, note: [cleanText(b?.note,300), gift ? `GIFT${giftRecipient ? ` for ${giftRecipient}` : ""}${giftMessage ? ` — card: ${giftMessage}` : ""}${giftHidePrices ? " — hide prices on parcel note" : ""}` : ""].filter(Boolean).join(" | ") || undefined, createdAt: new Date().toISOString(),
     freightCents: deliveryFee, subtotalCents: subtotal, discountCents: discount,
     deliveryFeeCents: deliveryFee, deliveryFeeEstimated: unverified > 0,
     adminNote: unverified
@@ -144,7 +148,7 @@ export function publicOrder(order: Order) {
     deliveryFeeEstimated: !!order.deliveryFeeEstimated,
     payment: order.payment,
     status: order.status, country: order.country || "PK",
-    coupon: order.coupon, createdAt: order.createdAt,
+    coupon: order.coupon, gift: !!order.gift, giftRecipient: order.giftRecipient, giftMessage: order.giftMessage, giftHidePrices: !!order.giftHidePrices, createdAt: order.createdAt,
     trackPath: `/track?order=${order.id}`,
     items: order.items.map(i => ({ name: i.name, qty: i.qty, priceCents: i.priceCents,
       deliveryFeeCents: (i as any).deliveryFeeCents ?? 0,

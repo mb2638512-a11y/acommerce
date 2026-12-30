@@ -8,6 +8,8 @@ import { fxRate, fxRates } from "./fx";
 import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
 import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
 import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
+import { understandQuery } from "./search-smart";
+import { aiKeyword } from "./ai-search";
 
 // Mulk/currency context: supplier ko countryCode mulk ka jata hai lekin
 // currency HAMESHA USD — qeemat ka base USD cents hai, display conversion
@@ -976,7 +978,15 @@ export const DISCOUNT_BANDS=[{min:5,max:9},{min:10,max:19},{min:20,max:29},{min:
 export async function searchLiveCatalog(opts:{q?:string;category?:string;categoryId?:string;sort?:string;maxPrice?:number;minPrice?:number;minRating?:number;minDiscount?:number;maxDiscount?:number;limit?:number;offset?:number;country?:string}){
   const country=countryInfo(opts.country).code;
   const q=(opts.q||"").trim(); const cat=(opts.category||"").trim();
-  const sort=opts.sort||"featured"; const max=opts.maxPrice||0;
+  // Smart search samajh: Roman Urdu/typo/synonym keyword, qeemat alfaaz
+  // (sasta, under 1000) asal price filter, sort/category intent.
+  // PKR rakam asal FX rate se USD banti hai.
+  const pkrFx=q?await fxRate("PKR").catch(()=>null):null;
+  const understood=q?understandQuery(q,pkrFx?.rate??null):null;
+  let sort=opts.sort||"featured";
+  if(understood?.sortHint&&sort==="featured") sort=understood.sortHint;
+  const max=opts.maxPrice||understood?.maxPriceUsd||0;
+  const minPriceUsd=opts.minPrice||understood?.minPriceUsd||0;
   const limit=Math.min(Math.max(opts.limit||48,1),50); // AliExpress page max 50
   const offset=Math.max(opts.offset||0,0);
   const page=Math.floor(offset/limit)+1;
@@ -987,7 +997,14 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     const cats0=await getAliCategories(0).catch(()=>null);
     catName=cats0?.categories.find(c=>c.id===opts.categoryId)?.name||"";
   }
-  const normQ=normalizeSearchQuery(q);
+  let normQ=understood?.keyword||normalizeSearchQuery(q);
+  // Mushkil query par optional AI samajh (env key ho tabhi, 2.5s hadd,
+  // fail ho to upar wala smart keyword hi chalega). Sirf pehla page —
+  // pagination par dobara nahi, cache jawab yaad rakhta hai.
+  if(understood?.hard&&(opts.offset||0)===0){
+    const ai=await aiKeyword(q).catch(()=>null);
+    if(ai) normQ=ai;
+  }
   let keyword=[normQ,catName].filter(Boolean).join(" ").trim();
   // Gehri pagination: supplier ek search ke sirf pehle 240 pages deta hai
   // (live verify: q=shoes total 38,185 lekin page 241 khaali). 38k par
@@ -1053,7 +1070,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const baseFilter=(p:Product)=>
     p.priceCents>0 && p.priceCents<=MAX_SELL_CENTS &&
     (!max||p.priceCents<=max*100) &&
-    (!(opts.minPrice||0)||p.priceCents>=(opts.minPrice||0)*100) &&
+    (!minPriceUsd||p.priceCents>=minPriceUsd*100) &&
     (!minRating||p.rating>=minRating) &&
     (explicitSearch||!settings?.minRating||p.rating>=settings.minRating) &&
     (explicitSearch||!settings?.maxPriceCents||p.priceCents<=settings.maxPriceCents);
@@ -1153,6 +1170,9 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   const segNow=Math.floor((effPage-1)/SEGMENT_PAGES);
   return { products, total, searchedFor, originalQuery:q, localTotal:0, remoteTotal:remote.total??0, limit, offset, page:effPage,
     nextOffset:consumed, discountBands,
+    // Related searches + query se samjhi qeemat hadd (chip dikhane ke liye).
+    suggestions:understood?.suggestions||[],
+    appliedMaxPrice:max||0, appliedMinPrice:minPriceUsd||0,
     // Load tab tak chale jab tak asal products/segments baaki hain —
     // supplier total (38k) par rukna nahi, catalog explore hota rahe.
     // Khaali/kam page par hasMore band NAHI hota: pehle products.length

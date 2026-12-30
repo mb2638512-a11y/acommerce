@@ -84,6 +84,14 @@ function SearchInner(){
     <button className="text-xs underline" onClick={()=>{
       setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);}}>Clear all</button>
    </div>}
+   {(feed.meta?.suggestions?.length>0)&&<div className="mt-3 flex gap-1.5 flex-wrap items-center">
+    <span className="text-xs font-black text-zinc-500">Related:</span>
+    {feed.meta.suggestions.map((t:string)=>
+     <button key={t} onClick={()=>go(t)}
+      className="rounded-full border border-violet-100 bg-white px-3 py-1.5 text-xs font-semibold">{t}</button>)}
+   </div>}
+   {(feed.meta?.appliedMaxPrice>0)&&<p className="mt-2 text-xs text-zinc-500">
+    Showing products under ${Number(feed.meta.appliedMaxPrice).toFixed(2)} from your search.</p>}
    <div className="mt-4">
     <FeedGrid feed={feed} emptyTitle="No products found"
      emptyText={chips.length

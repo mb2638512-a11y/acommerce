@@ -42,7 +42,8 @@ export function useProductFeed(makeUrl:(offset:number,limit:number)=>string,
     const d=(pre?await pre:null)||await fetchJsonRetry(url,
      {attempts:5,timeoutMs:dataSaver?25_000:20_000});
     if(keyRef.current!==key) return;
-    if(!append&&attempt===0) setMeta({searchedFor:d.searchedFor||"",originalQuery:d.originalQuery||"",total:d.total});
+    if(!append&&attempt===0) setMeta({searchedFor:d.searchedFor||"",originalQuery:d.originalQuery||"",total:d.total,
+     suggestions:d.suggestions||[],appliedMaxPrice:d.appliedMaxPrice||0,appliedMinPrice:d.appliedMinPrice||0});
     if(typeof d.total==="number") totalRef.current=d.total;
     let incoming=uniqProducts(d.products||[]);
     if(filter) incoming=incoming.filter(filter);

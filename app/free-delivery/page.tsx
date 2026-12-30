@@ -21,8 +21,10 @@ export default function FreeDeliveryPage(){
  const [loading,setLoading]=useState(true); const [loadingMore,setLoadingMore]=useState(false);
  const [err,setErr]=useState(false); const [scanned,setScanned]=useState(0);
  const [scanning,setScanning]=useState(false);
+ const [hasMore,setHasMore]=useState(false); const [errMore,setErrMore]=useState(false);
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
+ const seenRef=useRef(new Set<string>()); const errMoreRef=useRef(false);
  const sentinelRef=useRef<HTMLDivElement>(null);
 
  useEffect(()=>{ fetch("/api/categories?parent=0&limit=38").then(r=>r.json())
@@ -31,30 +33,38 @@ export default function FreeDeliveryPage(){
 
  const load=useCallback(async(reset:boolean)=>{
   const key=`${q}|${cat}|${sort}`;
-  if(busyRef.current&&!reset) return;
+  if(busyRef.current) return;
   if(reset){ keyRef.current=key; offsetRef.current=0; hasMoreRef.current=true;
-    setProducts([]); setScanned(0); setLoading(true); }
+    seenRef.current=new Set(); setProducts([]); setScanned(0); setLoading(true); }
   if(!hasMoreRef.current&&!reset) return;
   busyRef.current=true; setErr(false);
+  errMoreRef.current=false; setErrMore(false);
   if(!reset) setLoadingMore(true);
   try{
-   const r=await fetch(`/api/free-delivery?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&limit=${PAGE}&offset=${offsetRef.current}`);
-   const d=await r.json();
-   if(keyRef.current!==key) return;
-   if(!r.ok) throw new Error(d.error||"failed");
-   offsetRef.current=d.nextOffset??offsetRef.current;
-   hasMoreRef.current=!!d.hasMore;
-   setScanned(s=>(reset?0:s)+(d.scanned||0));
-   setScanning(!!d.scanning);
-   setProducts(prev=>uniqProducts([...(reset?[]:prev),...(d.products||[])]));
-   // Scan mein free kam mile lekin aur candidates hain to khud aage
-   // scan karo taake page bharta rahe, user ko khaali na dikhe.
-   if(d.hasMore&&(d.products||[]).length<PAGE/2){
-     busyRef.current=false;
-     setTimeout(()=>load(false),50);
-     return;
+   // Scan mein free kam/duplicate milein lekin candidates baaki hon to
+   // aglay pages khud scan karo, page bharnay ya asal khatam tak.
+   let got=0;
+   for(let attempt=0;attempt<25;attempt++){
+    const beforeOffset=offsetRef.current;
+    const r=await fetch(`/api/free-delivery?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&limit=${PAGE}&offset=${beforeOffset}`);
+    const d=await r.json();
+    if(keyRef.current!==key) return;
+    if(!r.ok) throw new Error(d.error||"failed");
+    const next=d.nextOffset??beforeOffset;
+    offsetRef.current=next;
+    hasMoreRef.current=!!d.hasMore; setHasMore(!!d.hasMore);
+    setScanned(s=>(reset&&attempt===0?0:s)+(d.scanned||0));
+    setScanning(!!d.scanning);
+    const fresh=uniqProducts(d.products||[])
+      .filter((x:any)=>!seenRef.current.has(x.id));
+    fresh.forEach((x:any)=>seenRef.current.add(x.id));
+    got+=fresh.length;
+    setProducts(prev=>uniqProducts([...(reset&&attempt===0?[]:prev),...fresh]));
+    if(!d.hasMore||got>=PAGE||next<=beforeOffset) break;
    }
-  }catch{ if(keyRef.current===key) setErr(true); }
+  }catch{ if(keyRef.current===key){
+    if(reset) setErr(true);
+    else { errMoreRef.current=true; setErrMore(true); } } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[q,cat,sort,PAGE]);
 
@@ -62,10 +72,14 @@ export default function FreeDeliveryPage(){
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
-   if(es[0].isIntersecting&&hasMoreRef.current&&!busyRef.current) load(false);
-  },{rootMargin:"600px"});
+   if(es[0].isIntersecting&&hasMoreRef.current&&!busyRef.current&&!errMoreRef.current) load(false);
+  },{rootMargin:"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
- },[load,products.length]);
+ },[load,products.length,loading,loadingMore,hasMore]);
+ useEffect(()=>{ if(loading||loadingMore||!hasMore||errMore) return;
+  const el=sentinelRef.current; if(!el) return;
+  if(el.getBoundingClientRect().top<window.innerHeight+1400) load(false);
+ },[loading,loadingMore,hasMore,errMore,products.length,load]);
 
  return <div className="mx-auto max-w-7xl px-3 sm:px-6 py-4">
   <PageHead title="Free Delivery"

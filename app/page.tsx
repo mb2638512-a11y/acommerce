@@ -25,7 +25,7 @@ function HomeInner(){
  const PAGE_SIZE=dataSaver?12:20;
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
- const [hasMore,setHasMore]=useState(false); const [cats,setCats]=useState<string[]>([]);
+ const [hasMore,setHasMore]=useState(false); const [exhausted,setExhausted]=useState(false); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [searchedFor,setSearchedFor]=useState("");
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
@@ -49,6 +49,7 @@ function HomeInner(){
  const sentinelRef=useRef<HTMLDivElement>(null);
  const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
  const nextOffsetRef=useRef(20); const queryKeyRef=useRef("");
+ const seenRef=useRef(new Set<string>()); const totalRef=useRef(0);
  const prefetchRef=useRef<{key:string;offset:number;promise:Promise<any>}|null>(null);
  const inflightRef=useRef(new Map<string,Promise<any>>());
  const pageCacheRef=useRef(new Map<string,{at:number;data:any}>());
@@ -58,8 +59,8 @@ function HomeInner(){
  // Footer feed ke beech mein kabhi nahi: jab tak products load ho rahe
  // hain ya aage aur hain, layout footer chhupa rehta hai.
  useEffect(()=>{ const f=document.querySelector("footer") as HTMLElement|null;
-  if(f) f.style.display=(loading||loadingMore||hasMore)?"none":"";
-  return ()=>{ if(f) f.style.display=""; }; },[loading,loadingMore,hasMore]);
+  if(f) f.style.display=(loading||loadingMore||!exhausted)?"none":"";
+  return ()=>{ if(f) f.style.display=""; }; },[loading,loadingMore,exhausted]);
  const personalized=!searching&&feed==="foryou"&&!!personal?.keyword;
  const effMax=!searching&&feed==="under5"?5:!searching&&feed==="under10"?10:max;
  const effMinDiscount=!searching&&feed==="mega"?Math.max(minDiscount,1):minDiscount;
@@ -94,16 +95,22 @@ function HomeInner(){
   const promise=fetchPage(buildUrl(offset)).catch(()=>null);
   prefetchRef.current={key,offset,promise};
  },[buildUrl,fetchPage,dataSaver]);
- const applyPage=useCallback((d:any,append:boolean)=>{
+ const applyPage=useCallback((d:any,append:boolean,fromCache=false)=>{
   const incoming=personalized&&personal?sortByScore(d.products||[],personal):(d.products||[]);
-  setProducts(prev=>{ if(!append) return uniq(incoming);
-   const ids=new Set(prev.map((x:any)=>x.id));
-   return [...prev,...incoming.filter((x:any)=>!ids.has(x.id))]; });
+  if(!append) seenRef.current=new Set();
+  const fresh=uniq(incoming).filter((x:any)=>!seenRef.current.has(x.id));
+  fresh.forEach((x:any)=>seenRef.current.add(x.id));
+  setProducts(prev=>append?uniq([...prev,...fresh]):fresh);
   const no=d.nextOffset??PAGE_SIZE;
   setNextOffset(no); nextOffsetRef.current=no;
-  setHasMore(!!d.hasMore); hasMoreRef.current=!!d.hasMore;
+  if(typeof d.total==="number") totalRef.current=d.total;
+  // Cache ka purana hasMore=false feed band nahi karega: khatam sirf
+  // fresh API jawab se pakka hota hai. Total baaki ho to hasMore true.
+  const more=fromCache?true:(!!d.hasMore||(totalRef.current>0&&no<totalRef.current));
+  setHasMore(more); hasMoreRef.current=more;
+  setExhausted(!fromCache&&!more);
   if(d.categories?.length) setCats(d.categories);
-  return {nextOffset:no,hasMore:!!d.hasMore};
+  return {nextOffset:no,hasMore:more,fresh:fresh.length};
  },[PAGE_SIZE,personalized,personal]);
  useEffect(()=>{
   if(!personalReady) return; // local interests pehle, phir feed — double load nahi
@@ -113,7 +120,7 @@ function HomeInner(){
   let cached:any=null;
   try{ cached=JSON.parse(sessionStorage.getItem(`ms-feed:${key}`)||"null"); }catch{}
   if(cached?.products?.length){
-   const r=applyPage(cached,false); setLoading(false); setLoadErr(false);
+   const r=applyPage(cached,false,true); setLoading(false); setLoadErr(false);
    prefetchNext(key,r.nextOffset,r.hasMore);
   } else setLoading(true);
   const delay=q.trim()?300:0; // typing par debounce, feed/category foran
@@ -126,45 +133,56 @@ function HomeInner(){
     const r=applyPage(d,false); setLoading(false); setLoadErr(false); setSettledKey(key);
     try{ sessionStorage.setItem(`ms-feed:${key}`,JSON.stringify(
      {products:(d.products||[]).slice(0,PAGE_SIZE),nextOffset:r.nextOffset,
-      hasMore:r.hasMore,categories:d.categories||[]})); }catch{}
+      hasMore:r.hasMore,total:d.total,categories:d.categories||[]})); }catch{}
+    // Pehla page duplicate/filter se kam reh gaya aur aage aur hai to
+    // aglay pages khud lao, rukna nahi.
+    if(r.fresh<PAGE_SIZE&&r.hasMore) loadMoreRef.current?.();
     prefetchNext(key,r.nextOffset,r.hasMore);
    }).catch(()=>{ if(queryKeyRef.current===key&&!cached?.products?.length){
      setLoading(false); setLoadErr(true); } });
   },delay);
   return ()=>clearTimeout(t);
  },[paramsKey,refreshTick,personalReady]); // eslint-disable-line
+ const loadMoreRef=useRef<(()=>Promise<void>)|null>(null);
  const loadMore=useCallback(async()=>{
   if(loadingMoreRef.current||!hasMoreRef.current||imgResults) return;
-  const key=queryKeyRef.current, offset=nextOffsetRef.current;
+  const key=queryKeyRef.current;
   loadingMoreRef.current=true; setLoadingMore(true); setLoadMoreErr(false);
   try{
-   const pre=prefetchRef.current;
-   const d=(pre&&pre.key===key&&pre.offset===offset)
-    ? await pre.promise : await fetchPage(buildUrl(offset));
-   if(!d) throw new Error("load");
-   if(queryKeyRef.current!==key) return;
-   const before=new Set(products.map((x:any)=>x.id));
-   const fresh=(d.products||[]).filter((x:any)=>!before.has(x.id));
-   const r=applyPage(d,true);
-   prefetchNext(key,r.nextOffset,r.hasMore);
-   // Duplicate/kam page par scroll na ruke: agla page khud (max 8
-   // lagataar). "Seen everything" sirf asal khatam (hasMore false) par.
-   if(fresh.length<PAGE_SIZE/2&&r.hasMore&&(loadMore as any)._streak<8){
-    (loadMore as any)._streak=((loadMore as any)._streak||0)+1;
-    loadingMoreRef.current=false;
-    return loadMore();
+   // Duplicate/kam page par scroll na ruke: aglay pages khud lao jab
+   // tak page bhar na jaye ya asal total khatam na ho. Seen set ref
+   // mein hai, purani products closure par bharosa nahi.
+   let got=0;
+   for(let attempt=0;attempt<25;attempt++){
+    const offset=nextOffsetRef.current;
+    const pre=prefetchRef.current;
+    const d=(pre&&pre.key===key&&pre.offset===offset)
+     ? await pre.promise : await fetchPage(buildUrl(offset));
+    if(!d) throw new Error("load");
+    if(queryKeyRef.current!==key) return;
+    const r=applyPage(d,true);
+    got+=r.fresh;
+    prefetchNext(key,r.nextOffset,r.hasMore);
+    if(!r.hasMore||got>=PAGE_SIZE||r.nextOffset<=offset) break;
    }
-   if(fresh.length>=PAGE_SIZE/2) (loadMore as any)._streak=0;
   }catch{ if(queryKeyRef.current===key) setLoadMoreErr(true); }
   finally{ loadingMoreRef.current=false; setLoadingMore(false); }
- },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults,products]);
+ },[buildUrl,fetchPage,applyPage,prefetchNext,imgResults,PAGE_SIZE]);
+ loadMoreRef.current=loadMore;
  // Infinite scroll: end se 1400px pehle hi agla page judna shuru.
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) loadMore(); },
    {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
- },[loadMore,products.length,hasMore,dataSaver]);
+ },[loadMore,products.length,hasMore,dataSaver,loading,loadingMore,exhausted]);
+ // Kam/duplicate page ke baad sentinel screen par hi rehta hai aur
+ // observer dobara fire nahi hota: khud check karke agla page lao.
+ // Brand filter se shown kam hon tab bhi yahi fill karega.
+ useEffect(()=>{ if(loading||loadingMore||!hasMore||loadMoreErr||imgResults) return;
+  const el=sentinelRef.current; if(!el) return;
+  if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?500:1400)) loadMore();
+ },[loading,loadingMore,hasMore,loadMoreErr,imgResults,products.length,shownProducts.length,loadMore,dataSaver]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(sessionStorage.getItem("ms-home")||"null");
    if(cachedHome) setHome(cachedHome); }catch{}
@@ -551,7 +569,7 @@ function HomeInner(){
    {loadMoreErr&&<div className="text-center py-4">
     <p className="text-sm text-zinc-500">More products could not load.</p>
     <Button className="mt-2" variant="outline" onClick={()=>loadMore()}>Try again</Button></div>}
-   {!hasMore&&!loading&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
+   {exhausted&&!loading&&!loadingMore&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
     You have seen everything here. Try a search for more.</p>}
   </div>}
   {loading&&products.length===0&&<div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
@@ -588,7 +606,7 @@ function HomeInner(){
       className="rounded-full border border-violet-100 bg-white px-3 py-1.5 text-xs font-semibold">{t}</button>)}
    </div></div>}
 
-  {!loading&&!loadingMore&&!hasMore&&products.length>0&&<section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
+  {!loading&&!loadingMore&&exhausted&&products.length>0&&<section className="mt-10 rounded-3xl bg-zinc-900 text-white p-6 sm:p-8">
    <h2 className="text-xl font-black flex items-center gap-2"><Gift size={20}/>Get offers first</h2>
    <p className="text-sm text-white/70 mt-1">Join the Museshop newsletter for deals and new arrivals.</p>
    <form className="mt-4 flex gap-2 max-w-md" onSubmit={async e=>{e.preventDefault();

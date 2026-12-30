@@ -35,6 +35,7 @@ function DealsInner(){
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
  const [searchedFor,setSearchedFor]=useState("");
  const [loadingMore,setLoadingMore]=useState(false); const [err,setErr]=useState(false);
+ const [hasMore,setHasMore]=useState(false); const [errMore,setErrMore]=useState(false);
  const [countdown,setCountdown]=useState("");
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
@@ -58,44 +59,53 @@ function DealsInner(){
   try{ setCollected(localStorage.getItem("ms-coupon")||""); }catch{} },[]);
 
  const url=(offset:number)=>`/api/products?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&minDiscount=${band?band.min:1}&maxDiscount=${band?band.max:0}&limit=${PAGE}&offset=${offset}`;
+ const totalRef=useRef(0); const errMoreRef=useRef(false);
  const load=useCallback(async(append:boolean)=>{
   const key=`${band?`${band.min}-${band.max}`:"all"}|${sort}|${cat}|${q}`; keyRef.current=key;
-  if(busyRef.current&&append) return; busyRef.current=true;
-  if(append) setLoadingMore(true); else { setLoading(true); setErr(false); }
+  if(busyRef.current) return; busyRef.current=true;
+  if(append) setLoadingMore(true); else { setLoading(true); setErr(false);
+   offsetRef.current=0; seenRef.current=new Set(); emptyStreakRef.current=0; }
+  errMoreRef.current=false; setErrMore(false);
   try{
-   const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),12_000);
-   const r=await fetch(url(append?offsetRef.current:0),{signal:ac.signal});
-   clearTimeout(kill);
-   if(!r.ok) throw new Error("load");
-   const d=await r.json();
-   if(keyRef.current!==key) return;
-   if(!append) setSearchedFor(d.searchedFor||"");
-   const incoming=uniqProducts((d.products||[])
-     .filter((p:any)=>p.compareAtCents>p.priceCents));
-   if(!append){ seenRef.current=new Set(); emptyStreakRef.current=0; }
-   const fresh=incoming.filter((x:any)=>!seenRef.current.has(x.id));
-   fresh.forEach((x:any)=>seenRef.current.add(x.id));
-   setProducts(prev=>append
-     ?uniqProducts([...prev,...fresh]):fresh);
-   setAvail(prev=>{
-    const seen=new Map<string,Band>();
-    [...prev,...(d.discountBands||[]),...bandsFrom(incoming)]
-     .forEach((b:any)=>{ const m=BANDS.find(x=>x.min===b.min&&x.max===b.max);
-       if(m) seen.set(`${m.min}-${m.max}`,m); });
-    if(band) seen.set(`${band.min}-${band.max}`,band);
-    return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); });
-   setCats(prev=>[...new Set([...prev,...incoming
-     .map((x:any)=>x.category)
-     .filter((c:string)=>c&&c!=="Museshop")])].sort());
-   offsetRef.current=d.nextOffset??((append?offsetRef.current:0)+PAGE);
-   hasMoreRef.current=!!d.hasMore;
-   if(append&&fresh.length<PAGE/2&&d.hasMore&&emptyStreakRef.current<8){
-    emptyStreakRef.current++;
-    busyRef.current=false; setLoadingMore(false);
-    return load(true);
+   // Duplicate/filter se page kam reh jaye to aglay pages khud lao,
+   // jab tak page bhar na jaye ya asal total khatam na ho.
+   let got=0;
+   for(let attempt=0;attempt<25;attempt++){
+    const beforeOffset=append||attempt>0?offsetRef.current:0;
+    const ac=new AbortController(); const kill=setTimeout(()=>ac.abort(),12_000);
+    const r=await fetch(url(beforeOffset),{signal:ac.signal});
+    clearTimeout(kill);
+    if(!r.ok) throw new Error("load");
+    const d=await r.json();
+    if(keyRef.current!==key) return;
+    if(!append&&attempt===0) setSearchedFor(d.searchedFor||"");
+    if(typeof d.total==="number") totalRef.current=d.total;
+    const incoming=uniqProducts((d.products||[])
+      .filter((p:any)=>p.compareAtCents>p.priceCents));
+    const fresh=incoming.filter((x:any)=>!seenRef.current.has(x.id));
+    fresh.forEach((x:any)=>seenRef.current.add(x.id));
+    got+=fresh.length;
+    setProducts(prev=>(append||attempt>0)
+      ?uniqProducts([...prev,...fresh]):fresh);
+    setAvail(prev=>{
+     const seen=new Map<string,Band>();
+     [...prev,...(d.discountBands||[]),...bandsFrom(incoming)]
+      .forEach((b:any)=>{ const m=BANDS.find(x=>x.min===b.min&&x.max===b.max);
+        if(m) seen.set(`${m.min}-${m.max}`,m); });
+     if(band) seen.set(`${band.min}-${band.max}`,band);
+     return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); });
+    setCats(prev=>[...new Set([...prev,...incoming
+      .map((x:any)=>x.category)
+      .filter((c:string)=>c&&c!=="Museshop")])].sort());
+    const next=d.nextOffset??(beforeOffset+PAGE);
+    offsetRef.current=next;
+    const more=!!d.hasMore||(totalRef.current>0&&next<totalRef.current);
+    hasMoreRef.current=more; setHasMore(more);
+    if(!more||got>=PAGE||next<=beforeOffset) break;
    }
-   if(fresh.length>=PAGE/2) emptyStreakRef.current=0;
-  }catch{ if(keyRef.current===key&&!append){ setProducts([]); setErr(true); } }
+  }catch{ if(keyRef.current===key){
+    if(!append){ setProducts([]); setErr(true); }
+    else { errMoreRef.current=true; setErrMore(true); } } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[band,sort,cat,q,PAGE]); // eslint-disable-line
  useEffect(()=>{ offsetRef.current=0; hasMoreRef.current=false; load(false); },[load]);
@@ -114,10 +124,14 @@ function DealsInner(){
   return ()=>{dead=true;}; },[q,cat]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
-   if(es.some(e=>e.isIntersecting)&&hasMoreRef.current) load(true); },
+   if(es.some(e=>e.isIntersecting)&&hasMoreRef.current&&!errMoreRef.current) load(true); },
    {rootMargin:dataSaver?"500px 0px":"1400px 0px"});
   ob.observe(el); return ()=>ob.disconnect();
- },[load,products.length,dataSaver]);
+ },[load,products.length,dataSaver,loading,loadingMore,hasMore]);
+ useEffect(()=>{ if(loading||loadingMore||!hasMore||errMore) return;
+  const el=sentinelRef.current; if(!el) return;
+  if(el.getBoundingClientRect().top<window.innerHeight+(dataSaver?500:1400)) load(true);
+ },[loading,loadingMore,hasMore,errMore,products.length,load,dataSaver]);
 
  const collect=(code:string)=>{ setCollected(code);
   try{ localStorage.setItem("ms-coupon",code);
@@ -223,7 +237,8 @@ function DealsInner(){
     </div>}
    <div ref={sentinelRef} aria-live="polite">
     {loadingMore&&<div className="mt-4"><ProductGridSkeleton count={4}/></div>}
-    {!loading&&!loadingMore&&products.length>0&&!hasMoreRef.current&&
+    {errMore&&!loadingMore&&<div className="text-center py-4"><p className="text-sm text-zinc-500">More deals could not load.</p><Button className="mt-2" variant="outline" onClick={()=>load(true)}>Try again</Button></div>}
+    {!loading&&!loadingMore&&products.length>0&&!hasMore&&
      <p className="text-center text-sm font-semibold text-zinc-500 py-6">
       You have seen every deal here. New deals sync automatically.</p>}
    </div>

@@ -9,7 +9,7 @@ import { priceProduct, DEFAULT_PRICING, type PricingSettings } from "./pricing";
 import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
 import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
 import { understandQuery } from "./search-smart";
-import { aiKeyword } from "./ai-search";
+import { aiKeyword, aiUnderstand, aiRerank } from "./ai-search";
 
 // Mulk/currency context: supplier ko countryCode mulk ka jata hai lekin
 // currency HAMESHA USD — qeemat ka base USD cents hai, display conversion
@@ -981,6 +981,11 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   // Smart search samajh: Roman Urdu/typo/synonym keyword, qeemat alfaaz
   // (sasta, under 1000) asal price filter, sort/category intent.
   // PKR rakam asal FX rate se USD banti hai.
+  // Sonnet HAR search par (ek lafz bhi): call yahin parallel shuru,
+  // asal supplier search is ka intezar nahi karti. Jawab 24h cache,
+  // fail ho to smart keyword hi chalega.
+  const aiPromise=q&&(opts.offset||0)===0
+    ?aiUnderstand(q).catch(()=>null):Promise.resolve(null);
   const pkrFx=q?await fxRate("PKR").catch(()=>null):null;
   const understood=q?understandQuery(q,pkrFx?.rate??null):null;
   let sort=opts.sort||"featured";
@@ -998,13 +1003,6 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
     catName=cats0?.categories.find(c=>c.id===opts.categoryId)?.name||"";
   }
   let normQ=understood?.keyword||normalizeSearchQuery(q);
-  // Mushkil query par optional AI samajh (env key ho tabhi, 2.5s hadd,
-  // fail ho to upar wala smart keyword hi chalega). Sirf pehla page —
-  // pagination par dobara nahi, cache jawab yaad rakhta hai.
-  if(understood?.hard&&(opts.offset||0)===0){
-    const ai=await aiKeyword(q).catch(()=>null);
-    if(ai) normQ=ai;
-  }
   let keyword=[normQ,catName].filter(Boolean).join(" ").trim();
   // Gehri pagination: supplier ek search ke sirf pehle 240 pages deta hai
   // (live verify: q=shoes total 38,185 lekin page 241 khaali). 38k par
@@ -1116,12 +1114,19 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   // User ko searchedFor se saaf pata chalega ke asal mein kya search hua.
   let searchedFor=keyword;
   const matchCount=()=>pool.filter(p=>baseFilter(p)&&inRange(p)).length;
-  if(normQ&&((remote.total??0)<10||matchCount()===0)){
+  // AI samajh parallel chali thi: ab tak jawab aa gaya ho to use karo,
+  // na aaya ho to intezar bilkul nahi (cache agli dafa kaam aayega).
+  const aiInfo=await Promise.race([aiPromise,Promise.resolve(null)]);
+  const aiTries=aiInfo?[aiInfo.keyword,...aiInfo.synonyms,
+    ...(aiInfo.category?[aiInfo.category]:[])]:[];
+  if(normQ&&((remote.total??0)<10||matchCount()===0||
+    (understood?.hard&&aiInfo&&aiInfo.keyword!==normQ&&matchCount()<limit))){
     // Synonym fallback bhi: "smartphone" khaali aaye to "mobile phone" /
     // "android phone" khud try — supplier par ho to khaali kabhi nahi.
     const synTries=[...(understood?.suggestions||[]),
       ...(understood?.categoryHint?[understood.categoryHint]:[])];
-    const tries=[...searchVariants(normQ).map(v=>[v,catName].filter(Boolean).join(" ")),
+    const tries=[...aiTries,
+      ...searchVariants(normQ).map(v=>[v,catName].filter(Boolean).join(" ")),
       ...synTries, ...(catName?[normQ]:[])];
     for(const variant of [...new Set(tries)].filter(v=>v&&v!==keyword)){
       const alt=await searchAliExpress(variant,((effPage-1)%SEGMENT_PAGES)+1,limit,sort,false,opts.categoryId||"",country)
@@ -1180,6 +1185,25 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   if(sort==="new")products=[...products].sort((a,b)=>
     (b.externalId||"").length-(a.externalId||"").length ||
     (b.externalId||"").localeCompare(a.externalId||""));
+  // AI algorithm ranking: featured pehle page ke top products query se
+  // asal milan par tartib. 1.2s hadd — jawab na aaye to aam tartib,
+  // cache agli dafa wahi page foran rank karega. User ki chuni sort
+  // (price/rating waghera) kabhi nahi badalti.
+  if(sort==="featured"&&offset===0&&products.length>=4){
+    const pinnedCount=wantPinned?products.filter(p=>featured.some((f:any)=>
+      (f.externalId?`ms-${f.externalId}`:f.id)===p.id)).length:0;
+    const head=products.slice(0,pinnedCount), tail=products.slice(pinnedCount);
+    if(tail.length>=4){
+      const ranked=await Promise.race([
+        aiRerank(q||catName||"popular products shoppers love",tail).catch(()=>null),
+        new Promise<null>(r=>setTimeout(()=>r(null),1200))]);
+      if(ranked?.length){
+        const byId=new Map(tail.map(p=>[p.id,p]));
+        const ordered=ranked.map(id=>byId.get(id)).filter(Boolean) as Product[];
+        if(ordered.length===tail.length) products=[...head,...ordered];
+      }
+    }
+  }
   const total=remote.total??products.length;
   const topCats=cats?.categories.filter(c=>c.parentId==="0"||c.parentId==="").slice(0,20).map(c=>c.name);
   const consumed=(effPage+scannedPages-1)*limit;
@@ -1187,7 +1211,7 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
   return { products, total, searchedFor, originalQuery:q, localTotal:0, remoteTotal:remote.total??0, limit, offset, page:effPage,
     nextOffset:consumed, discountBands,
     // Related searches + query se samjhi qeemat hadd (chip dikhane ke liye).
-    suggestions:understood?.suggestions||[],
+    suggestions:[...new Set([...(aiInfo?.synonyms||[]),...(understood?.suggestions||[])])].slice(0,6),
     appliedMaxPrice:max||0, appliedMinPrice:minPriceUsd||0,
     // Load tab tak chale jab tak asal products/segments baaki hain —
     // supplier total (38k) par rukna nahi, catalog explore hota rahe.

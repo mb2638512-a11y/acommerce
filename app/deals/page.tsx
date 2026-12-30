@@ -23,7 +23,7 @@ const SORTS=[["discount","Biggest discount"],["price-asc","Price: low"],["price-
 
 function DealsInner(){
  const {dataSaver}=useStore()||{};
- const PAGE=dataSaver?12:20;
+ const PAGE=dataSaver?8:10;
  const params=useSearchParams();
  const [band,setBand]=useState<Band|null>(()=>{
   const mn=Number(params.get("minDiscount")||0), mx=Number(params.get("maxDiscount")||0);
@@ -42,7 +42,7 @@ function DealsInner(){
  const phaseRef=useRef(0); // 0=chuna band/cat/search, 1=saari deals (finite ho to aage jud jaye)
  const busyRef=useRef(false); const keyRef=useRef("");
  const seenRef=useRef(new Set<string>()); const emptyStreakRef=useRef(0);
- const sentinelRef=useRef<HTMLDivElement>(null);
+ const sentinelRef=useRef<HTMLDivElement>(null); const [retryTick,setRetryTick]=useState(0); const retryNRef=useRef(0);
 
  useEffect(()=>{ const upd=()=>{ const now=new Date(); const end=new Date(now);
    end.setHours(23,59,59,999); const ms=Math.max(0,end.getTime()-now.getTime());
@@ -81,6 +81,10 @@ function DealsInner(){
     if(keyRef.current!==key) return;
     if(!append&&attempt===0) setSearchedFor(d.searchedFor||"");
     if(typeof d.total==="number") totalRef.current=d.total;
+    if(d.seed&&!append){ // seed snapshot dikhao, asal deals ke liye retry
+     const sp=uniqProducts(d.products||[]).slice(0,PAGE);
+     if(sp.length){ seenRef.current=new Set(sp.map((x:any)=>x.id)); setProducts(sp); }
+     setErr(true); setRetryTick(x=>x+1); return; }
     const incoming=uniqProducts((d.products||[])
       .filter((p:any)=>p.compareAtCents>p.priceCents));
     const fresh=incoming.filter((x:any)=>!seenRef.current.has(x.id));
@@ -113,8 +117,9 @@ function DealsInner(){
     if(!more||got>=PAGE||next<=beforeOffset) break;
    }
   }catch{ if(keyRef.current===key){
-    if(!append){ setProducts([]); setErr(true); }
-    else { errMoreRef.current=true; setErrMore(true); } } }
+    if(!append) setErr(true); // products hon to wahi rehte hain
+    else { errMoreRef.current=true; setErrMore(true); }
+    setRetryTick(x=>x+1); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[band,sort,cat,q,PAGE]); // eslint-disable-line
  useEffect(()=>{ offsetRef.current=0; hasMoreRef.current=false; load(false); },[load]);
@@ -131,9 +136,10 @@ function DealsInner(){
      return BANDS.filter(b=>seen.has(`${b.min}-${b.max}`)); }); })
    .catch(()=>{});
   return ()=>{dead=true;}; },[q,cat]);
- useEffect(()=>{ if(!err&&!errMore) return;
-  const t=setTimeout(()=>load(errMore),10_000);
-  return ()=>clearTimeout(t); },[err,errMore,load]);
+ useEffect(()=>{ if(!err&&!errMore){ retryNRef.current=0; return; }
+  const delay=Math.min(30_000,5_000*2**retryNRef.current); retryNRef.current++;
+  const t=setTimeout(()=>load(errMore),delay);
+  return ()=>clearTimeout(t); },[err,errMore,load,retryTick]);
  useEffect(()=>{ const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
    if(es.some(e=>e.isIntersecting)&&hasMoreRef.current&&!errMoreRef.current) load(true); },
@@ -228,12 +234,9 @@ function DealsInner(){
    <p className="mt-3 text-sm font-semibold text-zinc-500">
     Showing deals for <b className="text-zinc-800">“{searchedFor}”</b> instead of “{q}”.</p>}
   <section className="mt-4">
-   {loading&&products.length===0?<ProductGridSkeleton count={dataSaver?4:8}/>
-   :err?<div className="py-16 text-center">
-     <RefreshCw className="mx-auto text-zinc-300" size={44}/>
-     <p className="mt-3 font-black text-lg">Deals could not load</p>
-     <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
-     <Button className="mt-4" onClick={()=>load(false)}>Retry</Button></div>
+   {err&&<p className="mb-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 inline-flex items-center gap-1.5">
+     <RefreshCw size={12} className="animate-spin"/>Slow connection — fresh deals loading automatically…</p>}
+   {(loading||err)&&products.length===0?<ProductGridSkeleton count={4}/>
    :products.length===0?<div className="py-16 text-center">
      <PackageSearch className="mx-auto text-zinc-300" size={48}/>
      <p className="mt-3 font-black text-lg">No deals this big right now</p>
@@ -249,7 +252,7 @@ function DealsInner(){
     </div>}
    <div ref={sentinelRef} aria-live="polite">
     {loadingMore&&<div className="mt-4"><ProductGridSkeleton count={4}/></div>}
-    {errMore&&!loadingMore&&<div className="text-center py-4"><p className="text-sm text-zinc-500">Connection is slow — more deals will load automatically…</p><Button className="mt-2" variant="outline" onClick={()=>load(true)}>Try again</Button></div>}
+    {errMore&&!loadingMore&&<p className="text-center text-xs font-bold text-amber-700 py-3">Slow connection — more deals will load automatically…</p>}
     {!loading&&!loadingMore&&products.length>0&&!hasMore&&
      <p className="text-center text-sm font-semibold text-zinc-500 py-6">
       You have seen every deal here. New deals sync automatically.</p>}

@@ -15,7 +15,7 @@ const CLIENT_HEADERS = {
   "Content-Type": "application/json",
 };
 const FRESH_MS = 30_000; // is se naya: D1-HIT, refresh bhi nahi
-const MAX_AGE_MS = 86_400_000; // 24 ghante tak cached FORAN + fresh peeche (30s baad refresh): supplier ka synchronous intezar kabhi nahi, 7-14s load ki asal wajah yahi thi; order par rate live verify hota hai
+// Cached umar jo bhi ho FORAN + fresh peeche (30s baad refresh): supplier ka synchronous intezar kabhi nahi; order par rate live verify hota hai
 const MAX_JSON_BYTES = 262_144;
 
 let tableReady: Promise<boolean> | null = null;
@@ -97,7 +97,11 @@ function remember(key: string, at: number, json: string) {
 
 // Wapas short error code ya null — live debug header ke liye, secret kabhi nahi.
 async function store(db: any, key: string, produced: Produced): Promise<string | null> {
-  if (produced.cacheable === false) return "not-cacheable";
+  // Khaali list bhi save hoti hai (tombstone): warna seed har dafa
+  // wapas aata aur asal "koi result nahi" kabhi pakka na hota.
+  const emptyList = Array.isArray((produced.body as any)?.products) &&
+    (produced.body as any).products.length === 0;
+  if (produced.cacheable === false && !emptyList) return "not-cacheable";
   if ((produced.status ?? 200) !== 200) return "bad-status";
   const json = JSON.stringify(produced.body);
   if (!json || json.length > MAX_JSON_BYTES) return "too-big";
@@ -133,8 +137,52 @@ function refreshInBackground(db: any, key: string, produce: () => Promise<Produc
   void waitUntil(produceOnce(key, produce).then(p => store(db, key, p)));
 }
 
+// Seed snapshot: exact key ka cache na ho to usi mulk ke kisi asal
+// cached products page (prefer general feed, phir home flash) se pehle
+// products FORAN. Supplier ka intezar pehle page par kabhi nahi —
+// asal jawab peeche produce ho kar exact key mein save ho jata hai.
+async function findSeed(db: any, req: Request): Promise<string | null> {
+  try {
+    const u = new URL(req.url);
+    if (u.pathname !== "/api/products") return null;
+    if (Number(u.searchParams.get("offset") || 0) > 0) return null;
+    const country = countryFromRequest(req);
+    const limit = Math.min(20, Math.max(1, Number(u.searchParams.get("limit") || 10) || 10));
+    const rows = await db.prepare(
+      "SELECT key, json, updated_at FROM api_cache WHERE key LIKE 'v8:/api/products%' " +
+      "OR key LIKE 'v8:/api/home%' ORDER BY updated_at DESC LIMIT 40").all()
+      .then((r: any) => r?.results || []).catch(() => []);
+    const wantDisc = Number(u.searchParams.get("minDiscount") || 0) > 0;
+    const scored = rows.map((row: any) => {
+      const k = String(row.key || "");
+      const m = k.match(/[?&]country=([A-Z]{2})/);
+      const rowCountry = m ? m[1] : "PK"; // default PK key se hata hota hai
+      if (rowCountry !== country) return null;
+      let score = k.includes("/api/home") ? 3 : 0;
+      if (/[?&]q=/.test(k) || /[?&]category=/.test(k)) score += 1; // general feed pehle
+      if (wantDisc && !k.includes("minDiscount=")) score += 2;
+      return { row, score };
+    }).filter(Boolean).sort((a: any, b: any) =>
+      a.score - b.score || Number(b.row.updated_at) - Number(a.row.updated_at));
+    for (const { row } of scored) {
+      try {
+        const body = JSON.parse(row.json);
+        const products = body.products?.length ? body.products : body.flash;
+        if (!products?.length) continue;
+        return JSON.stringify({ ...body, products: products.slice(0, limit),
+          seed: true, hasMore: true, nextOffset: 0,
+          total: body.total || products.length });
+      } catch { /* kharab row chhoro */ }
+    }
+  } catch { /* seed na mile to aam rasta */ }
+  return null;
+}
+
 function respond(json: string, state: string, status = 200, err?: string | null, startedAt?: number) {
   const headers: Record<string, string> = { ...CLIENT_HEADERS, "x-ms-cache": state };
+  // Seed snapshot cache NAHI hota (na browser, na SW): asal jawab aate
+  // hi wahi dikhe, seed chipka na rahe.
+  if (state === "SEED") { headers["Cache-Control"] = "no-store"; headers["x-ms-seed"] = "1"; }
   if (err) headers["x-ms-cache-error"] = err;
   if (startedAt) headers["x-ms-cache-ms"] = String(Date.now() - startedAt);
   return new Response(json, { status, headers });
@@ -170,20 +218,34 @@ export async function d1CachedJson(
       }
       if (row?.json) {
         const age = now - Number(row.updated_at || 0);
-        if (age < MAX_AGE_MS) {
+        // Umar jo bhi ho cached FORAN + fresh peeche: supplier ka
+        // synchronous intezar kabhi nahi (slow net par error screen
+        // ki asal wajah yahi thi). Order par rate live verify hota hai.
+        // Khaali tombstone purana ho to ek dafa synchronous fresh,
+        // taake naya product khaali jawab ke peeche na phanse.
+        const emptyTomb = row.json.includes('"products":[]');
+        if (!emptyTomb || age < FRESH_MS) {
           remember(key, Number(row.updated_at), row.json);
           if (age >= FRESH_MS) refreshInBackground(db, key, produce);
           return respond(row.json, age < FRESH_MS ? "D1-HIT" : "D1-STALE", 200, null, startedAt);
         }
-        staleJson = row.json; // 24 ghante se purana: naya lao, fail ho to yahi
+        staleJson = row.json;
       }
     }
   } catch { err = err || "select-fail"; db = db || null; }
 
-  // D1 na mile lekin memory mein 3 minute ke andar ka jawab ho to wahi.
-  if (!db && mem && now - mem.at < MAX_AGE_MS) {
+  // D1 na mile lekin memory mein jawab ho to wahi foran.
+  if (!db && mem) {
     refreshInBackground(null, key, produce);
     return respond(mem.json, "D1-STALE", 200, err, startedAt);
+  }
+  // Exact cache nahi: seed snapshot foran, asal jawab peeche produce.
+  if (db && !staleJson) {
+    const seed = await findSeed(db, req);
+    if (seed) {
+      refreshInBackground(db, key, produce);
+      return respond(seed, "SEED", 200, err, startedAt);
+    }
   }
 
   try {
@@ -199,6 +261,8 @@ export async function d1CachedJson(
   } catch (e) {
     if (staleJson) return respond(staleJson, "D1-STALE", 200, "produce-fail", startedAt);
     if (mem) return respond(mem.json, "D1-STALE", 200, "produce-fail", startedAt);
+    if (db) { const seed = await findSeed(db, req);
+      if (seed) return respond(seed, "SEED", 200, "produce-fail", startedAt); }
     throw e;
   }
 }

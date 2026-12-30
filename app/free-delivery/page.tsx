@@ -2,7 +2,7 @@
 import { Truck, Search, X, PackageSearch, RefreshCw } from "lucide-react";
 import { useStore } from "@/components/store"; import { PageHead } from "@/components/page-head";
 import { ProductCard, ProductGridSkeleton, uniqProducts } from "@/components/product-card";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui/button"; import { fetchJsonRetry } from "@/lib/fetch-json";
 
 // Free delivery ka alag page: sirf woh products jin par supplier is
 // mulk ke liye asal free shipping deta hai (freight 0 verify). Scan
@@ -13,7 +13,7 @@ const SORTS=[["featured","Featured"],["trending","Top sales"],["rating","Top rat
 
 export default function FreeDeliveryPage(){
  const {dataSaver,countryName="Pakistan"}=useStore()||{};
- const PAGE=dataSaver?12:20;
+ const PAGE=dataSaver?8:10;
  const [q,setQ]=useState(""); const [input,setInput]=useState("");
  const [cat,setCat]=useState(""); const [cats,setCats]=useState<string[]>([]);
  const [sort,setSort]=useState("featured");
@@ -25,7 +25,7 @@ export default function FreeDeliveryPage(){
  const offsetRef=useRef(0); const hasMoreRef=useRef(false);
  const busyRef=useRef(false); const keyRef=useRef("");
  const seenRef=useRef(new Set<string>()); const errMoreRef=useRef(false);
- const sentinelRef=useRef<HTMLDivElement>(null);
+ const sentinelRef=useRef<HTMLDivElement>(null); const [retryTick,setRetryTick]=useState(0); const retryNRef=useRef(0);
 
  useEffect(()=>{ fetch("/api/categories?parent=0&limit=38").then(r=>r.json())
    .then(d=>setCats((d.categories||[]).map((c:any)=>c.name).filter(Boolean).slice(0,24)))
@@ -46,10 +46,9 @@ export default function FreeDeliveryPage(){
    let got=0;
    for(let attempt=0;attempt<25;attempt++){
     const beforeOffset=offsetRef.current;
-    const r=await fetch(`/api/free-delivery?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&limit=${PAGE}&offset=${beforeOffset}`);
-    const d=await r.json();
+    const d=await fetchJsonRetry(`/api/free-delivery?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&sort=${sort}&limit=${PAGE}&offset=${beforeOffset}`,
+     {attempts:3,timeoutMs:dataSaver?25_000:20_000});
     if(keyRef.current!==key) return;
-    if(!r.ok) throw new Error(d.error||"failed");
     const next=d.nextOffset??beforeOffset;
     offsetRef.current=next;
     hasMoreRef.current=!!d.hasMore; setHasMore(!!d.hasMore);
@@ -64,11 +63,17 @@ export default function FreeDeliveryPage(){
    }
   }catch{ if(keyRef.current===key){
     if(reset) setErr(true);
-    else { errMoreRef.current=true; setErrMore(true); } } }
+    else { errMoreRef.current=true; setErrMore(true); }
+    setRetryTick(x=>x+1); } }
   finally{ busyRef.current=false; setLoading(false); setLoadingMore(false); }
  },[q,cat,sort,PAGE]);
 
  useEffect(()=>{ load(true); },[load]);
+ // Error par khud retry hamesha, user ko button na dabana pade.
+ useEffect(()=>{ if(!err&&!errMore){ retryNRef.current=0; return; }
+  const delay=Math.min(30_000,5_000*2**retryNRef.current); retryNRef.current++;
+  const t=setTimeout(()=>load(errMore?false:true),delay);
+  return ()=>clearTimeout(t); },[err,errMore,load,retryTick]);
  useEffect(()=>{
   const el=sentinelRef.current; if(!el) return;
   const ob=new IntersectionObserver(es=>{
@@ -107,11 +112,9 @@ export default function FreeDeliveryPage(){
    <Truck size={14}/>Free shipping verified for {countryName}
    {scanned>0&&<span className="text-zinc-400 font-normal">· {scanned} products checked{scanning?" · still scanning…":""}</span>}
   </p>
-  {loading?<div className="mt-4"><ProductGridSkeleton count={8}/></div>
-  :err&&!products.length?<div className="mt-10 text-center">
-    <PackageSearch className="mx-auto text-zinc-300" size={44}/>
-    <p className="mt-2 font-bold">Could not check free delivery right now</p>
-    <Button className="mt-3" onClick={()=>load(true)}><RefreshCw size={14}/>Try again</Button></div>
+  {err&&<p className="mt-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 inline-flex items-center gap-1.5">
+    <RefreshCw size={12} className="animate-spin"/>Slow connection — checking free delivery automatically…</p>}
+  {(loading||err)&&!products.length?<div className="mt-4"><ProductGridSkeleton count={4}/></div>
   :!products.length?<div className="mt-10 text-center">
     <Truck className="mx-auto text-zinc-300" size={44}/>
     <p className="mt-2 font-bold">No verified free delivery products found yet</p>

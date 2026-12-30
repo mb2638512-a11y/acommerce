@@ -23,9 +23,9 @@ const catIcon=(n:string)=>{ const s=n.toLowerCase();
 function HomeInner(){
  const urlParams=useSearchParams();
  const {dataSaver,cart=[],wishItems=[],fmt=(c:number)=>"$"+(c/100).toFixed(2),countryName="Pakistan",currency="PKR",fxStale=false}=useStore()||{};
- const PAGE_SIZE=dataSaver?12:20;
+ const PAGE_SIZE=dataSaver?8:10; // pehla payload chhota, baaki prefetch
  const [products,setProducts]=useState<any[]>([]); const [loading,setLoading]=useState(true);
- const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(20);
+ const [loadingMore,setLoadingMore]=useState(false); const [nextOffset,setNextOffset]=useState(10);
  const [hasMore,setHasMore]=useState(false); const [exhausted,setExhausted]=useState(false); const [cats,setCats]=useState<string[]>([]);
  const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [searchedFor,setSearchedFor]=useState("");
@@ -56,7 +56,7 @@ function HomeInner(){
  const fileRef=useRef<HTMLInputElement>(null);
  const sentinelRef=useRef<HTMLDivElement>(null);
  const loadingMoreRef=useRef(false); const hasMoreRef=useRef(false);
- const nextOffsetRef=useRef(20); const queryKeyRef=useRef("");
+ const nextOffsetRef=useRef(10); const queryKeyRef=useRef("");
  const seenRef=useRef(new Set<string>()); const totalRef=useRef(0);
  // Finite tab/personal feed khatam ho to general feed jud jata hai —
  // scroll tab tak nahi rukta jab tak asal catalog baaki hai.
@@ -98,7 +98,7 @@ function HomeInner(){
   // session-cached products rehte hain, warna saaf Retry dikhta hai.
   // Slow net: lamba timeout + khud auto-retry backoff ke sath.
   const job=fetchJsonRetry(url,{attempts:5,timeoutMs:20_000})
-   .then(d=>{ if(d?.products?.length) pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
+   .then(d=>{ if(d?.products?.length&&!d.seed) pageCacheRef.current.set(url,{at:Date.now(),data:d}); return d; })
    .finally(()=>{ inflightRef.current.delete(url); });
   inflightRef.current.set(url,job); return job;
  },[]);
@@ -145,17 +145,33 @@ function HomeInner(){
   // Cache se pehle products foran (skeleton sirf pehli dafa), fresh peeche aata hai.
   let cached:any=null;
   try{ cached=JSON.parse(localStorage.getItem(`ms-feed:${key}`)||sessionStorage.getItem(`ms-feed:${key}`)||"null");
-   // Cached products FORAN (skeleton sirf pehli dafa): 7 din tak purana
+   // Cached products FORAN (skeleton sirf pehli dafa): 1 din tak purana
    // page pehle dikhta hai, fresh jawab peeche aa kar badal deta hai.
-   if(cached&&Date.now()-(cached.at||0)>86_400_000) cached=null; }catch{}
+   if(cached&&Date.now()-(cached.at||0)>86_400_000) cached=null;
+   // Exact cache na ho to koi bhi purana feed/home flash seed: error
+   // screen kabhi nahi jab kuch dikhane ko ho, fresh peeche aata hai.
+   if(!cached?.products?.length){
+    for(let i=0;i<localStorage.length&&!cached?.products?.length;i++){
+     const k=localStorage.key(i)||"";
+     if(k.startsWith("ms-feed:")||k.startsWith("ms-feed-url:")){
+      const v=JSON.parse(localStorage.getItem(k)||"null");
+      if(v?.products?.length) cached={...v,seedLocal:true}; } }
+    if(!cached?.products?.length){
+     const h=JSON.parse(localStorage.getItem("ms-home")||"null");
+     if(h?.data?.flash?.length) cached={products:h.data.flash,seedLocal:true}; }
+   } }catch{}
   if(cached?.products?.length){
-   const r=applyPage(cached,false,true); setLoading(false); setLoadErr(false);
-   prefetchNext(key,r.nextOffset,r.hasMore);
+   const r=applyPage(cached,false,true); setLoading(false);
+   setLoadErr(!!cached.seedLocal); // seed hai to slow patti, fresh aane par hat jayegi
+   if(!cached.seedLocal) prefetchNext(key,r.nextOffset,r.hasMore);
   } else setLoading(true);
   const delay=q.trim()?300:0; // typing par debounce, feed/category foran
   const t=setTimeout(()=>{
    fetchPage(buildUrl(0)).then(d=>{
     if(queryKeyRef.current!==key) return;
+    if(d.seed){ // backend seed snapshot: dikhao, asal ke liye khud retry
+     if(d.products?.length) applyPage(d,false,true);
+     setLoading(false); setLoadErr(true); return; }
     // Khaali jawab par purane products na urao (No products flash bug):
     // cache/products mojood hon to wahi rehne do, settled bhi na karo.
     if(!(d.products||[]).length&&cached?.products?.length){ setLoading(false); return; }
@@ -169,8 +185,8 @@ function HomeInner(){
     // aglay pages khud lao, rukna nahi.
     if(r.fresh<PAGE_SIZE&&r.hasMore) loadMoreRef.current?.();
     prefetchNext(key,r.nextOffset,r.hasMore);
-   }).catch(()=>{ if(queryKeyRef.current===key&&!cached?.products?.length){
-     setLoading(false); setLoadErr(true); } });
+   }).catch(()=>{ if(queryKeyRef.current===key){
+     setLoading(false); setLoadErr(true); } }); // products hon to wahi + patti
   },delay);
   return ()=>clearTimeout(t);
  },[paramsKey,refreshTick,personalReady]); // eslint-disable-line
@@ -226,10 +242,12 @@ function HomeInner(){
   window.addEventListener("ms:fresh-sync",onSync);
   return ()=>window.removeEventListener("ms:fresh-sync",onSync); },[]);
  // Error aa bhi jaye to khud dobara try: user ko Try again na dabana pade.
- useEffect(()=>{ if(!loadMoreErr&&!loadErr) return;
+ const retryNRef=useRef(0);
+ useEffect(()=>{ if(!loadMoreErr&&!loadErr){ retryNRef.current=0; return; }
+  const delay=Math.min(30_000,5_000*2**retryNRef.current); retryNRef.current++;
   const t=setTimeout(()=>{ if(loadMoreErr) loadMore();
-   else setRefreshTick(x=>x+1); },10_000);
-  return ()=>clearTimeout(t); },[loadMoreErr,loadErr,loadMore]);
+   else setRefreshTick(x=>x+1); },delay);
+  return ()=>clearTimeout(t); },[loadMoreErr,loadErr,loadMore,refreshTick]);
  useEffect(()=>{
   try{ const cachedHome=JSON.parse(localStorage.getItem("ms-home")||sessionStorage.getItem("ms-home")||"null");
    if(cachedHome&&Date.now()-(cachedHome.at||0)<86_400_000) setHome(cachedHome.data); }catch{}
@@ -680,23 +698,19 @@ function HomeInner(){
      <div className="aspect-[4/3] bg-zinc-100"/><div className="p-3 space-y-2">
      <div className="h-3 w-full bg-zinc-100 rounded"/><div className="h-3 w-2/3 bg-zinc-100 rounded"/></div></div>)}
     </div></div>}
-   {loadMoreErr&&<div className="text-center py-4">
-    <p className="text-sm text-zinc-500">Connection is slow — more products will load automatically…</p>
-    <Button className="mt-2" variant="outline" onClick={()=>loadMore()}>Try again</Button></div>}
+   {loadMoreErr&&<p className="text-center text-xs font-bold text-amber-700 py-3">
+    Slow connection — more products will load automatically…</p>}
    {exhausted&&!loading&&!loadingMore&&<p className="text-center text-sm font-semibold text-zinc-500 py-6">
     You have seen everything here. Try a search for more.</p>}
   </div>}
-  {loading&&products.length===0&&<div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
+  {(loading||loadErr)&&products.length===0&&<div className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5" aria-label="Loading products">
    {Array.from({length:4}).map((_,i)=><div key={i} className="bg-white rounded-2xl border border-violet-50 overflow-hidden animate-pulse">
     <div className="aspect-square bg-zinc-100"/>
     <div className="p-3 space-y-2"><div className="h-3 w-full bg-zinc-100 rounded"/>
     <div className="h-3 w-2/3 bg-zinc-100 rounded"/><div className="h-8 w-full bg-zinc-100 rounded-full"/></div></div>)}
   </div>}
-  {loadErr&&products.length===0&&!imgResults&&<div className="py-16 text-center">
-   <RefreshCw className="mx-auto text-zinc-300" size={44}/>
-   <p className="mt-3 font-black text-lg">Could not load products</p>
-   <p className="text-sm text-zinc-500 mt-1">Check your connection and try again.</p>
-   <Button className="mt-4" onClick={()=>setRefreshTick(v=>v+1)}>Retry</Button></div>}
+  {loadErr&&!imgResults&&<p className="mt-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 inline-flex items-center gap-1.5">
+   <RefreshCw size={12} className="animate-spin"/>Slow connection — fresh products loading automatically…</p>}
   {!loading&&!loadErr&&settledKey===paramsKey&&products.length===0&&!imgResults&&<div className="py-16 text-center px-2">
    <PackageSearch className="mx-auto text-zinc-300" size={48}/>
    <p className="mt-3 font-black text-lg">No products found</p>

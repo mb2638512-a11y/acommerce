@@ -7,7 +7,7 @@
 // - Navigation NETWORK-FIRST (taza HTML + usi deploy ke assets),
 //   timeout/offline par cached copy ya /offline.
 // - Checkout/order/payment API kabhi cache nahi.
-const VERSION = "v6";
+const VERSION = "v7";
 const CACHES = {
   shell:      { name: `museshop-shell-${VERSION}`,      max: 60,  hardMs: 7 * 86_400_000 },
   products:   { name: `museshop-products-${VERSION}`,   max: 80,  softMs: 30_000,      hardMs: 6 * 3_600_000 },
@@ -73,7 +73,8 @@ async function revalidate(request, cfg) {
   const cache = await caches.open(cfg.name);
   try {
     const res = await fetch(request);
-    if (res.ok) { await cache.put(request, await stamped(res)); await trim(cfg); }
+    // Seed snapshot cache nahi: asal jawab aate hi wahi mile.
+    if (res.ok && !res.headers.get("x-ms-seed")) { await cache.put(request, await stamped(res)); await trim(cfg); }
     return res;
   } catch (err) {
     const hit = await cache.match(request);

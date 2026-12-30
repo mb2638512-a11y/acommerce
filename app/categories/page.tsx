@@ -145,10 +145,13 @@ export default function Categories(){
       {Array.from({length:8}).map((_,i)=><div key={i}
        className="h-12 rounded-2xl bg-white border border-violet-50 animate-pulse"/>)}
      </div>
-    :err&&list.length===0?<div className="py-12 text-center">
-      <RefreshCw className="mx-auto text-zinc-300" size={40}/>
-      <p className="mt-3 font-black">Categories could not load</p>
-      <Button className="mt-4" onClick={()=>loadList(false,q.trim())}>Retry</Button></div>
+    :err&&list.length===0?<div className="mt-3">
+      <p className="mb-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 inline-flex items-center gap-1.5">
+       <RefreshCw size={12} className="animate-spin"/>Slow connection — categories loading automatically…</p>
+      <div className="grid gap-2" aria-label="Loading categories">
+       {Array.from({length:8}).map((_,i)=><div key={i}
+        className="h-12 rounded-2xl bg-white border border-violet-50 animate-pulse"/>)}
+      </div></div>
     :list.length===0?<p className="mt-3 text-sm text-zinc-500">
       No category matches that search yet.</p>
     :<div className="mt-3 grid sm:grid-cols-2 gap-2">

@@ -104,18 +104,18 @@ const POPULAR_KEYWORDS = ["hoodie", "t-shirt", "mug", "watch", "bag", "phone", "
 export async function warmPopularFeeds(): Promise<{ warmed: number; failed: number }> {
   const jobs: { path: string; produce: () => Promise<any> }[] = [
     { path: "/api/home", produce: produceHome },
-    // Homepage feed tabs (frontend limit=20 bhejta hai)
-    { path: "/api/products?limit=20", produce: () => produceProductsList({ limit: 20 }) },
-    { path: "/api/products?limit=20&sort=new", produce: () => produceProductsList({ limit: 20, sort: "new" }) },
-    { path: "/api/products?limit=20&minDiscount=1&sort=discount", produce: () => produceProductsList({ limit: 20, sort: "discount", minDiscount: 1 }) },
-    { path: "/api/products?limit=20&minRating=4.5&sort=trending", produce: () => produceProductsList({ limit: 20, sort: "trending", minRating: 4.5 }) },
-    { path: "/api/products?limit=20&sort=rating", produce: () => produceProductsList({ limit: 20, sort: "rating" }) },
-    { path: "/api/products?limit=20&maxPrice=5", produce: () => produceProductsList({ limit: 20, maxPrice: 5 }) },
-    { path: "/api/products?limit=20&maxPrice=10", produce: () => produceProductsList({ limit: 20, maxPrice: 10 }) },
+    // Homepage feed tabs (frontend pehla page limit=10 bhejta hai)
+    { path: "/api/products?limit=10", produce: () => produceProductsList({ limit: 10 }) },
+    { path: "/api/products?limit=10&sort=new", produce: () => produceProductsList({ limit: 10, sort: "new" }) },
+    { path: "/api/products?limit=10&minDiscount=1&sort=discount", produce: () => produceProductsList({ limit: 10, sort: "discount", minDiscount: 1 }) },
+    { path: "/api/products?limit=10&minRating=4.5&sort=trending", produce: () => produceProductsList({ limit: 10, sort: "trending", minRating: 4.5 }) },
+    { path: "/api/products?limit=10&sort=rating", produce: () => produceProductsList({ limit: 10, sort: "rating" }) },
+    { path: "/api/products?limit=10&maxPrice=5", produce: () => produceProductsList({ limit: 10, maxPrice: 5 }) },
+    { path: "/api/products?limit=10&maxPrice=10", produce: () => produceProductsList({ limit: 10, maxPrice: 10 }) },
     // Aam searches
     ...POPULAR_KEYWORDS.map(q => ({
-      path: `/api/products?limit=20&q=${encodeURIComponent(q)}`,
-      produce: () => produceProductsList({ limit: 20, q }),
+      path: `/api/products?limit=10&q=${encodeURIComponent(q)}`,
+      produce: () => produceProductsList({ limit: 10, q }),
     })),
   ];
   // Top categories ke feed bhi
@@ -124,8 +124,8 @@ export async function warmPopularFeeds(): Promise<{ warmed: number; failed: numb
     const top = (cats?.categories || [])
       .filter(c => c.parentId === "0" || c.parentId === "").slice(0, 8);
     for (const c of top) jobs.push({
-      path: `/api/products?category=${encodeURIComponent(c.name)}&limit=20`,
-      produce: () => produceProductsList({ limit: 20, category: c.name }),
+      path: `/api/products?category=${encodeURIComponent(c.name)}&limit=10`,
+      produce: () => produceProductsList({ limit: 10, category: c.name }),
     });
   } catch { /* categories na milein to baaki warm chalta rahe */ }
 

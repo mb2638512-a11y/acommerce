@@ -1560,6 +1560,39 @@ export function catalogStats(c:LiveCatalog){
     categories:ALI_CATEGORIES, allCategories:0, lowStock:0 };
 }
 
+// Photo matches sirf chand hote hain (supplier image search cap) —
+// un ke titles se asal product keyword nikaalo taake text search se
+// milte julte products infinite scroll mein judte jayein. Rang/size/
+// marketing words keyword tang kar dete hain, wo hata diye jate hain.
+const IMAGE_STOP=new Set(["the","and","for","with","new","hot","sale","free","shipping",
+  "high","quality","best","cheap","buy","online","price","fashion","style","stylish",
+  "2024","2025","2026","2027","pcs","pc","set","pack","lot","size","color","colour",
+  "black","white","red","blue","green","pink","yellow","purple","orange","grey","gray",
+  "brown","beige","gold","silver","men","mens","women","womens","man","woman","male","female",
+  "small","large","mini","big","plus","pro","max","ultra","super","premium","luxury",
+  "original","brand","design","designer","trendy","popular","arrival","arrivals","dropshipping"]);
+export function imageSearchKeyword(products:Product[]):string{
+  const titles=products.slice(0,12).map(p=>normalizeSearchQuery(p.name||"")).filter(Boolean);
+  if(!titles.length) return "";
+  const freq=new Map<string,number>(); const pos=new Map<string,number>();
+  for(const t of titles){
+    const words=[...new Set(t.split(" ").filter(w=>
+      w.length>=3&&!/^\d+$/.test(w)&&!IMAGE_STOP.has(w)))];
+    words.forEach((w,i)=>{ freq.set(w,(freq.get(w)||0)+1);
+      pos.set(w,(pos.get(w)||0)+i); });
+  }
+  const ranked=[...freq.entries()]
+    .sort((a,b)=>b[1]-a[1]||(pos.get(a[0])! /a[1])-(pos.get(b[0])! /b[1]));
+  // Jo word kai matches mein aaya wahi asal product hai; aise 4 tak lo.
+  const common=ranked.filter(([,n])=>n>=2).slice(0,4).map(([w])=>w);
+  if(common.length>=2) return common.join(" ");
+  // Matches bohat mukhtalif hon to pehle (sab se qareebi) match ke
+  // pehle maani walay words hi keyword hain.
+  const first=titles[0].split(" ").filter(w=>
+    w.length>=3&&!/^\d+$/.test(w)&&!IMAGE_STOP.has(w)).slice(0,4);
+  return (first.length?first:ranked.slice(0,3).map(([w])=>w)).join(" ");
+}
+
 // --- Image search (aliexpress.ds.image.search) ---
 // Docs: image_file_bytes file part, max 100 KB, product_cnt max 150,
 // shpt_to/target_currency/target_language/sort optional. Photo server par

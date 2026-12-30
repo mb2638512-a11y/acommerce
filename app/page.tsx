@@ -40,6 +40,12 @@ function HomeInner(){
  const [countdown,setCountdown]=useState("");
  const [imgResults,setImgResults]=useState<any[]|null>(null);
  const [imgBusy,setImgBusy]=useState(false); const [imgErr,setImgErr]=useState("");
+ // Photo ke baad "More like this": keyword text search infinite scroll.
+ const [imgSimilar,setImgSimilar]=useState<any[]>([]);
+ const [imgKeyword,setImgKeyword]=useState(""); const [imgLoadingMore,setImgLoadingMore]=useState(false);
+ const imgNextRef=useRef(0); const imgHasMoreRef=useRef(false);
+ const imgSeenRef=useRef(new Set<string>()); const imgLoadingRef=useRef(false);
+ const imgSentinelRef=useRef<HTMLDivElement>(null);
  const [loadErr,setLoadErr]=useState(false); const [settledKey,setSettledKey]=useState("");
  const [minDiscount,setMinDiscount]=useState(0); const [brand,setBrand]=useState("");
  const [voiceOn,setVoiceOn]=useState(false);
@@ -64,8 +70,8 @@ function HomeInner(){
  // Footer feed ke beech mein kabhi nahi: jab tak products load ho rahe
  // hain ya aage aur hain, layout footer chhupa rehta hai.
  useEffect(()=>{ const f=document.querySelector("footer") as HTMLElement|null;
-  if(f) f.style.display=(loading||loadingMore||!exhausted)?"none":"";
-  return ()=>{ if(f) f.style.display=""; }; },[loading,loadingMore,exhausted]);
+  if(f) f.style.display=(loading||loadingMore||imgLoadingMore||(imgResults?imgHasMoreRef.current:!exhausted))?"none":"";
+  return ()=>{ if(f) f.style.display=""; }; },[loading,loadingMore,exhausted,imgResults,imgLoadingMore,imgSimilar.length]);
  const personalized=!searching&&feed==="foryou"&&!!personal?.keyword;
  const effMax=!searching&&feed==="under5"?5:!searching&&feed==="under10"?10:max;
  const effMinDiscount=!searching&&feed==="mega"?Math.max(minDiscount,1):minDiscount;
@@ -306,9 +312,39 @@ function HomeInner(){
   brand&&{label:`Brand: ${brand}`,clear:()=>setBrand("")},
  ].filter(Boolean) as {label:string;clear:()=>void}[],[cat,max,minP,minRating,minDiscount,brand]);
  const clearAllFilters=()=>{setCat("");setCatId("");setMax(0);setMinP(0);setMinRating(0);setMinDiscount(0);setBrand("");};
+ const clearPhoto=()=>{ setImgResults(null); setImgSimilar([]); setImgKeyword("");
+  imgNextRef.current=0; imgHasMoreRef.current=false; imgSeenRef.current=new Set(); };
+ // "More like this" ke aglay pages: keyword text search, exact photo
+ // matches aur pehle dikhe products duplicate nahi aate.
+ const loadMoreSimilar=useCallback(async()=>{
+  if(imgLoadingRef.current||!imgHasMoreRef.current||!imgKeyword) return;
+  imgLoadingRef.current=true; setImgLoadingMore(true);
+  try{
+   let got=0;
+   for(let attempt=0;attempt<8&&got<PAGE_SIZE&&imgHasMoreRef.current;attempt++){
+    const offset=imgNextRef.current;
+    const d=await fetchJsonRetry(
+     `/api/products?q=${encodeURIComponent(imgKeyword)}&limit=${PAGE_SIZE}&offset=${offset}`,
+     {attempts:5,timeoutMs:20_000});
+    const fresh=uniq(d.products||[]).filter((x:any)=>!imgSeenRef.current.has(x.id));
+    fresh.forEach((x:any)=>imgSeenRef.current.add(x.id));
+    if(fresh.length) setImgSimilar(prev=>uniq([...prev,...fresh]));
+    got+=fresh.length;
+    imgNextRef.current=d.nextOffset??(offset+PAGE_SIZE);
+    imgHasMoreRef.current=!!d.hasMore&&imgNextRef.current>offset;
+   }
+  }catch{ setTimeout(()=>loadMoreSimilar(),10_000); /* slow net: khud dobara try */ }
+  finally{ imgLoadingRef.current=false; setImgLoadingMore(false); }
+ },[imgKeyword,PAGE_SIZE]);
+ useEffect(()=>{
+  const el=imgSentinelRef.current; if(!el||!imgResults) return;
+  const ob=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) loadMoreSimilar(); },
+   {rootMargin:dataSaver?"1600px 0px":"2600px 0px"});
+  ob.observe(el); return ()=>ob.disconnect();
+ },[loadMoreSimilar,imgResults,imgSimilar.length,dataSaver]);
  // Image search: photo browser mein chhoti (supplier limit 100KB), server save nahi.
  const onPhoto=async(file:File)=>{
-  setImgBusy(true); setImgErr(""); setImgResults(null);
+  setImgBusy(true); setImgErr(""); clearPhoto();
   try{
    if(!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Only JPG, PNG or WebP photos work.");
    const bmp=await createImageBitmap(file);
@@ -327,7 +363,12 @@ function HomeInner(){
    const r=await fetch("/api/image-search",{method:"POST",body:form});
    const d=await r.json().catch(()=>({}));
    if(!r.ok) throw new Error(d.error||"Image search failed. Please try again.");
-   setImgResults(d.products||[]);
+   const exact=uniq(d.products||[]);
+   imgSeenRef.current=new Set(exact.map((x:any)=>x.id));
+   const similar=uniq(d.similar||[]).filter((x:any)=>!imgSeenRef.current.has(x.id));
+   similar.forEach((x:any)=>imgSeenRef.current.add(x.id));
+   setImgResults(exact); setImgSimilar(similar); setImgKeyword(d.keyword||"");
+   imgNextRef.current=d.nextOffset||PAGE_SIZE; imgHasMoreRef.current=!!d.hasMore&&!!d.keyword;
    document.getElementById("feed")?.scrollIntoView({behavior:"smooth"});
   }catch(e:any){ setImgErr(e?.message||"Image search failed."); }
   setImgBusy(false);
@@ -426,7 +467,7 @@ function HomeInner(){
    <Camera size={18} className="text-violet-600 shrink-0"/>
    <p className="flex-1 text-sm font-semibold">{imgBusy?"Searching by your photo…"
      :imgErr?imgErr:imgResults?.length?"Matches for your photo":"No matches for this photo. Try a clearer product photo."}</p>
-   {imgResults&&<button onClick={()=>setImgResults(null)} className="text-xs font-black text-violet-700 underline shrink-0">Clear</button>}
+   {imgResults&&<button onClick={clearPhoto} className="text-xs font-black text-violet-700 underline shrink-0">Clear</button>}
   </section>}
 
   {!searching&&!imgResults&&<>
@@ -595,10 +636,28 @@ function HomeInner(){
   {searching&&searchedFor&&q.trim()&&searchedFor.toLowerCase()!==q.trim().toLowerCase()
    &&products.length>0&&<p className="mt-3 text-sm font-semibold text-zinc-500">
    Showing results for <b className="text-zinc-800">“{searchedFor}”</b> instead of “{q.trim()}”.</p>}
-  {/* Masonry feed */}
-  <section className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
-   {uniq(imgResults??shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
-  </section>
+  {/* Masonry feed — photo search par pehle exact matches, phir
+      "More like this" infinite scroll (keyword text search). */}
+  {imgResults?<>
+   {imgResults.length>0&&<>
+    <h2 className="mt-5 font-black text-base flex items-center gap-1.5">
+     <Camera size={17} className="text-violet-600"/>Matches for your photo</h2>
+    <section className="mt-3 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+     {uniq(imgResults).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+    </section></>}
+   {(imgSimilar.length>0||imgLoadingMore)&&<>
+    <h2 className="mt-7 font-black text-base flex items-center gap-1.5">
+     <Sparkles size={17} className="text-violet-600"/>More like this</h2>
+    <section className="mt-3 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+     {uniq(imgSimilar).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+    </section></>}
+   <div ref={imgSentinelRef} className="mt-4" aria-live="polite">
+    {imgLoadingMore&&<p className="text-center text-xs font-bold text-zinc-400 py-2 animate-pulse">
+     Loading more products…</p>}
+   </div>
+  </>:<section className="mt-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5 items-stretch">
+   {uniq(shownProducts).map((p,i)=><Card key={p.id} p={p} i={i}/>)}
+  </section>}
   {!imgResults&&products.length>0&&<div ref={sentinelRef} className="mt-4" aria-live="polite">
    {loadingMore&&<div aria-label="Loading more products">
     <p className="text-center text-xs font-bold text-zinc-400 py-2 animate-pulse">Loading more products…</p>

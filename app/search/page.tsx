@@ -14,14 +14,20 @@ function SearchInner(){
  const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
  const [minRating,setMinRating]=useState(0); const [minDiscount,setMinDiscount]=useState(0);
  const [recent,setRecent]=useState<string[]>([]);
+ const [top,setTop]=useState<{term:string;count:number|null}[]>([]);
  useEffect(()=>{ setInput(q);
   try{ setRecent(JSON.parse(localStorage.getItem("museshop-recent")||"[]")); }catch{} },[q]);
+ // Top searches asal search log se (YouTube jaisay number ke sath).
+ useEffect(()=>{ let on=true;
+  fetch("/api/top-searches?limit=10").then(r=>r.json())
+   .then(d=>{ if(on&&Array.isArray(d.top)) setTop(d.top); }).catch(()=>{});
+  return ()=>{ on=false; }; },[]);
  const go=(term:string)=>{ const t=term.trim(); if(!t) return;
   try{ const next=[t,...recent.filter(x=>x.toLowerCase()!==t.toLowerCase())].slice(0,8);
    localStorage.setItem("museshop-recent",JSON.stringify(next)); }catch{}
   router.push(`/search?q=${encodeURIComponent(t)}`); };
  const feed=useProductFeed((offset,limit)=>
-  `/api/products?q=${encodeURIComponent(q)}&sort=${sort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=${limit}&offset=${offset}`,
+  `/api/products?q=${encodeURIComponent(q)}${sort==="featured"&&!max&&!minP&&!minRating&&!minDiscount?"&log=1":""}&sort=${sort}&maxPrice=${max}&minPrice=${minP}&minRating=${minRating}&minDiscount=${minDiscount}&limit=${limit}&offset=${offset}`,
   [q,sort,max,minP,minRating,minDiscount]);
  const chips=[
   max&&{label:`Under $${max}`,clear:()=>setMax(0)},
@@ -56,12 +62,22 @@ function SearchInner(){
      <button key={t} onClick={()=>go(t)}
       className="rounded-full bg-violet-50 px-3 py-1.5 text-xs font-semibold">{t}</button>)}</div></>}
    <p className="mt-4 text-xs font-black text-zinc-500 flex items-center gap-1">
-    <TrendingUp size={13}/>Trending searches</p>
-   <div className="mt-2 flex flex-wrap gap-1.5">
+    <TrendingUp size={13}/>Top searches</p>
+   {top.length>0?<ol className="mt-2 divide-y divide-violet-50">
+    {top.map((t,i)=>
+     <li key={t.term}><button onClick={()=>go(t.term)}
+      className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-violet-50/60 rounded-xl px-2">
+      <span className={`w-6 shrink-0 text-center text-sm font-black ${i<3?"text-rose-600":"text-zinc-400"}`}>{i+1}</span>
+      <TrendingUp size={15} className="text-violet-500 shrink-0"/>
+      <span className="flex-1 min-w-0 truncate text-sm font-semibold capitalize">{t.term}</span>
+      {t.count!=null&&t.count>1&&<span className="text-[11px] font-bold text-zinc-400 shrink-0">
+       {t.count.toLocaleString()} searches</span>}
+     </button></li>)}
+   </ol>:<div className="mt-2 flex flex-wrap gap-1.5">
     {["hoodie","earbuds","watch","shoes","bag","phone","t-shirt","mug"].map(t=>
      <button key={t} onClick={()=>go(t)}
       className="rounded-full border border-violet-100 px-3 py-1.5 text-xs font-semibold">{t}</button>)}
-   </div></div>}
+   </div>}</div>}
   {q&&<>
    <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Sort results">
     {[["featured","Best Match"],["trending","Top Sales"],["new","New Arrival"],

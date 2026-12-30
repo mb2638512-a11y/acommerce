@@ -30,6 +30,7 @@ function HomeInner(){
  const [q,setQ]=useState(urlParams.get("q")||""); const [suggest,setSuggest]=useState<any[]>([]); const [sugCats,setSugCats]=useState<any[]>([]); const [showSug,setShowSug]=useState(false);
  const [searchedFor,setSearchedFor]=useState("");
  const [feed,setFeed]=useState("foryou"); const [recent,setRecent]=useState<string[]>([]);
+ const [topSearches,setTopSearches]=useState<{term:string;count:number|null}[]>([]);
  const [refreshTick,setRefreshTick]=useState(0); const [cat,setCat]=useState(urlParams.get("category")||""); const [catId,setCatId]=useState(urlParams.get("categoryId")||"");
  const [catQ,setCatQ]=useState(""); const [catList,setCatList]=useState<any[]>([]);
  const [sort,setSort]=useState("featured"); const [max,setMax]=useState(0); const [minP,setMinP]=useState(0);
@@ -296,6 +297,11 @@ function HomeInner(){
    const h=Math.floor(ms/3.6e6),m=Math.floor(ms%3.6e6/6e4),s=Math.floor(ms%6e4/1e3);
    setCountdown(`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`); };
   upd(); const id=setInterval(upd,1000); return ()=>clearInterval(id); },[]);
+ // Top searches asal search log se — home chips aur search dropdown dono.
+ useEffect(()=>{ let on=true;
+  fetch("/api/top-searches?limit=10").then(r=>r.json())
+   .then(d=>{ if(on&&Array.isArray(d.top)) setTopSearches(d.top); }).catch(()=>{});
+  return ()=>{ on=false; }; },[]);
  const saveRecent=(v:string)=>{ const t=v.trim(); if(!t)return;
   const next=[t,...recent.filter(x=>x.toLowerCase()!==t.toLowerCase())].slice(0,8);
   setRecent(next); try{localStorage.setItem("museshop-recent",JSON.stringify(next))}catch{} };
@@ -450,9 +456,9 @@ function HomeInner(){
        {recent.length>0&&<><p className="text-xs font-black text-zinc-500 flex items-center gap-1"><Clock size={12}/>Search history</p>
         <div className="mt-2 flex flex-wrap gap-1.5">{recent.map(t=>
          <button key={t} onClick={()=>{setQ(t);setShowSug(false);}} className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold">{t}</button>)}</div></>}
-       <p className="mt-3 text-xs font-black text-zinc-500 flex items-center gap-1"><TrendingUp size={12}/>Trending searches</p>
-       <div className="mt-2 flex flex-wrap gap-1.5">{["hoodie","t-shirt","mug","watch","bag","phone","earbuds","shoes"].map(t=>
-        <button key={t} onClick={()=>{setQ(t);saveRecent(t);setShowSug(false);}} className="rounded-full border border-violet-100 px-3 py-1 text-xs font-semibold">{t}</button>)}</div>
+       <p className="mt-3 text-xs font-black text-zinc-500 flex items-center gap-1"><TrendingUp size={12}/>Top searches</p>
+       <div className="mt-2 flex flex-wrap gap-1.5">{(topSearches.length?topSearches.map(t=>t.term):["hoodie","t-shirt","mug","watch","bag","phone","earbuds","shoes"]).map((t,i)=>
+        <button key={t} onClick={()=>{saveRecent(t);window.location.href=`/search?q=${encodeURIComponent(t)}`;}} className="rounded-full border border-violet-100 px-3 py-1 text-xs font-semibold capitalize"><b className={i<3?"text-rose-600":"text-zinc-400"}>{i+1}</b> {t}</button>)}</div>
       </div>}
      </div>}
     </div>
@@ -462,6 +468,14 @@ function HomeInner(){
      {chips.length>0&&<span className="bg-white text-zinc-900 rounded-full px-1.5 text-xs">{chips.length}</span>}</button>
    </div>
   </section>
+
+  {!searching&&topSearches.length>0&&<div className="mt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar" aria-label="Top searches">
+   <span className="shrink-0 text-xs font-black text-zinc-500 flex items-center gap-1"><TrendingUp size={12}/>Top searches</span>
+   {topSearches.map((t,i)=>
+    <button key={t.term} onClick={()=>{saveRecent(t.term);window.location.href=`/search?q=${encodeURIComponent(t.term)}`;}}
+     className="shrink-0 rounded-full bg-white border border-violet-100 px-3 py-1.5 text-xs font-semibold capitalize">
+     <b className={i<3?"text-rose-600":"text-zinc-400"}>{i+1}</b> {t.term}</button>)}
+  </div>}
 
   {(imgBusy||imgErr||imgResults)&&<section className="mt-3 bg-white rounded-2xl border border-violet-100 p-3 flex items-center gap-3">
    <Camera size={18} className="text-violet-600 shrink-0"/>

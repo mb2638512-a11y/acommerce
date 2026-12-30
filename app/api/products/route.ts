@@ -6,6 +6,7 @@ import { rateLimit, clientIp } from "@/lib/ratelimit";
 import { d1CachedJson } from "@/lib/d1-cache";
 import { countryFromRequest } from "@/lib/countries";
 import { localeMeta } from "@/lib/feeds";
+import { logSearch } from "@/lib/search-log";
 
 // Products storage se nahi: sirf AliExpress live search/pagination se (111M+ scale) server-side live search/pagination se —
 // sirf manga gaya page API se aata hai. Public response mein cost/source nahi.
@@ -21,6 +22,11 @@ export async function GET(req:Request){
     if(!product) return NextResponse.json({error:"Product not found"},{status:404});
     return NextResponse.json({product:publicProduct(product),related:related.map(publicProduct),moreToLove:(moreToLove||[]).map(publicProduct),live:true,storageProducts:0,locale:await localeMeta(country)},{headers:{"Cache-Control":"no-store"}});
   }
+  // Asal user search ginna (top searches ke liye): sirf search page log=1
+  // bhejta hai, autocomplete/feed ki calls nahi ginti. Sirf keyword, koi
+  // personal data nahi. Jawab rokay baghair peeche chalta hai.
+  if(u.searchParams.get("log")==="1" && !(Number(u.searchParams.get("offset")||0)>0))
+    logSearch(u.searchParams.get("q")||"").catch(()=>{});
   // List/search/category/feed D1 shared cache se: pehli call supplier, baad foran.
   // Detail (id) upar no-store hai; admin/checkout/order yahan aate hi nahi.
   return d1CachedJson(req,()=>produceProductsList({

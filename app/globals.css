@@ -85,3 +85,41 @@ html.dark .search-bar { background:#12101a;
 @media (prefers-reduced-motion: reduce) { .skeleton-card { animation:none; }
   .product-card { transition:none; } }
 h1,h2,h3 { letter-spacing:-.02em; }
+
+/* UI/UX premium polish (2026-12-30): thumb reach, saaf hierarchy,
+   shimmer, sheet motion — dark/light dono, reduced-motion izzat. */
+:root { --ms-radius:1.25rem; --ms-ink:#171321; }
+body { line-height:1.5; }
+button { touch-action:manipulation; }
+button:active { transform:scale(.98); }
+@media (prefers-reduced-motion: reduce){ button:active{ transform:none; } }
+input,select,textarea { font-size:16px; } /* phone par auto-zoom nahi */
+@media (min-width:640px){ input,select,textarea{ font-size:inherit; } }
+input[type="range"] { height:2rem; cursor:pointer; }
+.tabular { font-variant-numeric:tabular-nums; }
+.product-card { border-radius:var(--ms-radius); }
+@media (hover:hover){
+  .product-card:hover { transform:translateY(-3px); }
+}
+.skeleton-card { position:relative; overflow:hidden; animation:none; }
+.skeleton-card::after { content:""; position:absolute; inset:0;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);
+  transform:translateX(-100%); animation:ms-shimmer 1.4s ease-in-out infinite; }
+html.dark .skeleton-card::after {
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.08) 50%,transparent 70%); }
+@keyframes ms-shimmer { to { transform:translateX(100%); } }
+@keyframes ms-sheet { from { transform:translateY(24px); opacity:.6; } to { transform:none; opacity:1; } }
+.sheet-up { animation:ms-sheet .28s cubic-bezier(.22,1,.36,1) both; }
+@keyframes ms-drawer { from { transform:translateX(32px); opacity:.6; } to { transform:none; opacity:1; } }
+.drawer-in { animation:ms-drawer .28s cubic-bezier(.22,1,.36,1) both; }
+@media (prefers-reduced-motion: reduce){
+  .skeleton-card::after,.sheet-up,.drawer-in{ animation:none; } }
+.bottom-nav { background:#fff; border-top:1px solid #f0e9fb;
+  box-shadow:0 -10px 30px rgba(76,29,149,.10); }
+html.dark .bottom-nav { background:#1d1a2b; border-top-color:#383254;
+  box-shadow:0 -10px 30px rgba(0,0,0,.45); }
+.nav-pill { border-radius:999px; padding:.3rem .85rem; transition:background .2s,color .2s; }
+.nav-active .nav-pill { background:#ede9fe; color:#6d28d9; }
+html.dark .nav-active .nav-pill { background:#2a2145; color:#c4b5fd; }
+.empty-state { border:1.5px dashed #e9e2fb; border-radius:1.5rem; background:#fff; }
+html.dark .empty-state { border-color:#383254; background:#1d1a2b; }

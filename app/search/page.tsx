@@ -53,21 +53,21 @@ function SearchInner(){
   :minDiscount?{label:`Remove ${minDiscount}%+ off filter`,fn:()=>setMinDiscount(0)}
   :minRating?{label:`Remove ${minRating}★ & up filter`,fn:()=>setMinRating(0)}
   :(minP||max)?{label:"Remove price filter",fn:()=>{setMinP(0);setMax(0);}}:null;
- const chip=(active:boolean)=>`shrink-0 rounded-full px-4 h-9 text-sm font-black border ${
+ const chip=(active:boolean)=>`shrink-0 rounded-full px-4 min-h-10 text-sm font-black border inline-flex items-center justify-center ${
    active?"bg-zinc-900 text-white border-zinc-900":"bg-white border-violet-100"}`;
  return <div className="pb-4">
   <PageHead title={q?`Results for “${q}”`:"Search"}
    sub="Live products, real prices, delivery fee shown at checkout."/>
   <form className="mt-4 flex gap-2" onSubmit={e=>{e.preventDefault();go(input);}}>
-   <label className="flex-1 min-w-0 flex items-center gap-2 bg-white rounded-full pl-4 pr-2 h-11 border-2 border-violet-500/70">
+   <label className="flex-1 min-w-0 flex items-center gap-2 bg-white rounded-full pl-4 pr-2 h-12 border-2 border-violet-500/70 focus-within:border-violet-600">
     <Search size={18} className="text-violet-600 shrink-0"/>
     <input value={input} onChange={e=>setInput(e.target.value)}
      placeholder="Search products, brands and deals…"
      className="flex-1 min-w-0 outline-none text-sm bg-transparent"/>
     {input&&<button type="button" aria-label="Clear search"
-     onClick={()=>setInput("")} className="p-1 text-zinc-400"><X size={16}/></button>}
+     onClick={()=>setInput("")} className="h-10 w-10 grid place-items-center text-zinc-400 shrink-0"><X size={16}/></button>}
    </label>
-   <button className="grad text-white text-sm font-black rounded-full h-11 px-5 shrink-0">
+   <button className="grad text-white text-sm font-black rounded-full h-12 px-5 shrink-0">
     Search</button>
   </form>
   {!q&&<div className="mt-5 bg-white rounded-3xl border border-violet-50 p-5">
@@ -81,7 +81,7 @@ function SearchInner(){
    {top.length>0?<ol className="mt-2 divide-y divide-violet-50">
     {top.map((t,i)=>
      <li key={t.term}><button onClick={()=>go(t.term)}
-      className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-violet-50/60 rounded-xl px-2">
+      className="w-full flex items-center gap-3 min-h-12 py-2.5 text-left hover:bg-violet-50/60 rounded-xl px-2">
       <span className={`w-6 shrink-0 text-center text-sm font-black ${i<3?"text-rose-600":"text-zinc-400"}`}>{i+1}</span>
       <TrendingUp size={15} className="text-violet-500 shrink-0"/>
       <span className="flex-1 min-w-0 truncate text-sm font-semibold capitalize">{t.term}</span>
@@ -102,17 +102,18 @@ function SearchInner(){
       <button key={v} onClick={()=>setSort(v)} className={chip(sort===v)}>{label}</button>)}
     </div>
     <button onClick={openFilters} aria-haspopup="dialog"
-     className="shrink-0 h-9 px-4 rounded-full grad text-white text-sm font-black inline-flex items-center gap-1.5">
+     className="shrink-0 h-10 px-4 rounded-full grad text-white text-sm font-black inline-flex items-center gap-1.5">
      <SlidersHorizontal size={15}/>Filter{chips.length?` (${chips.length})`:""}</button>
    </div>
    {filterOpen&&<div className="fixed inset-0 z-50 bg-black/50" role="dialog" aria-modal="true" aria-label="Filters"
      onClick={()=>setFilterOpen(false)}>
-    <div className="absolute inset-x-0 bottom-0 sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[420px] bg-white rounded-t-3xl sm:rounded-none max-h-[92dvh] sm:max-h-none sm:h-full overflow-y-auto p-5"
+    <div className="sheet-up sm:drawer-in absolute inset-x-0 bottom-0 sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[420px] bg-white rounded-t-3xl sm:rounded-none max-h-[92dvh] sm:max-h-none sm:h-full overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
      onClick={e=>e.stopPropagation()}>
+     <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-zinc-200 sm:hidden" aria-hidden="true"/>
      <div className="flex items-center justify-between">
       <h2 className="text-lg font-black">Filters</h2>
       <button aria-label="Close filters" onClick={()=>setFilterOpen(false)}
-       className="p-2 text-zinc-500"><X size={20}/></button>
+       className="h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50 text-zinc-500"><X size={20}/></button>
      </div>
      <h3 className="mt-5 text-sm font-black">Price</h3>
      <div className="mt-2 flex items-center justify-between text-sm font-bold">
@@ -150,11 +151,11 @@ function SearchInner(){
       {[0,30,50].map(v=><button key={v} onClick={()=>setDDiscount(v)}
        className={chip(dDiscount===v)}>{v?`${v}%+ off`:"Any discount"}</button>)}
      </div>
-     <div className="mt-8 flex gap-2 pb-2">
+     <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-1 mt-8 flex gap-2 bg-white border-t border-violet-50">
       <button onClick={clearFilters}
-       className="flex-1 h-11 rounded-full border border-violet-200 text-sm font-black">Clear</button>
+       className="flex-1 h-12 rounded-full border border-violet-200 text-sm font-black">Clear</button>
       <button onClick={applyFilters}
-       className="flex-[2] h-11 rounded-full grad text-white text-sm font-black">Apply filters</button>
+       className="flex-[2] h-12 rounded-full grad text-white text-sm font-black">Apply filters</button>
      </div>
     </div>
    </div>}

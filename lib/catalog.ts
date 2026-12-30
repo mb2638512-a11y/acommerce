@@ -10,6 +10,7 @@ import { getFreight, getFreightBatch, saveFreight } from "./freight-cache";
 import { toUsdCents, MAX_SELL_CENTS, type LocaleCtx } from "./currency";
 import { understandQuery } from "./search-smart";
 import { aiKeyword, aiUnderstand, aiRerank } from "./ai-search";
+import { diversify, qualityScore } from "./personal";
 
 // Mulk/currency context: supplier ko countryCode mulk ka jata hai lekin
 // currency HAMESHA USD — qeemat ka base USD cents hai, display conversion
@@ -1201,6 +1202,11 @@ export async function searchLiveCatalog(opts:{q?:string;category?:string;categor
         const byId=new Map(tail.map(p=>[p.id,p]));
         const ordered=ranked.map(id=>byId.get(id)).filter(Boolean) as Product[];
         if(ordered.length===tail.length) products=[...head,...ordered];
+      } else if(!q){
+        // AI jawab na aaye aur ye general feed ho: naya user popular +
+        // quality + diversity par — ek hi type pehla page na bhare.
+        // Explicit search par supplier relevance hi rehti hai.
+        products=[...head,...diversify(tail,p=>qualityScore(p),{keepTop:3,penalty:5})];
       }
     }
   }

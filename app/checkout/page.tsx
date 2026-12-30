@@ -44,11 +44,18 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
  const final=Math.round(baseTotal*(1-disc/100))+(deliveryFee||0);
  return <div className="mt-4 grid lg:grid-cols-[1fr_380px] gap-5"><section className="bg-white rounded-3xl border p-5 sm:p-6">
   <h1 className="text-xl font-black">Checkout</h1>
+  <ol className="mt-3 flex items-center gap-1.5 text-[11px] font-black" aria-label="Checkout steps">
+   <li className="inline-flex items-center gap-1.5"><span className="h-6 w-6 grid place-items-center rounded-full grad text-white">1</span>Cart</li>
+   <li className="h-px flex-1 bg-violet-100" aria-hidden="true"/>
+   <li className="inline-flex items-center gap-1.5"><span className="h-6 w-6 grid place-items-center rounded-full grad text-white">2</span>Details</li>
+   <li className="h-px flex-1 bg-violet-100" aria-hidden="true"/>
+   <li className="inline-flex items-center gap-1.5 text-zinc-500"><span className="h-6 w-6 grid place-items-center rounded-full bg-violet-50 text-violet-700">3</span>Payment</li>
+  </ol>
   {cart.length===0?<p className="py-10 text-zinc-500">Your cart is empty. <Link className="underline font-semibold" href="/">Continue shopping</Link></p>:cart.map((i:any)=><div key={`${i.id}|${i.skuId||""}`} className="flex gap-3 border-t py-3 items-center"><img src={thumb(i.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-16 h-16 rounded-xl object-cover"/><div className="flex-1 min-w-0"><p className="font-semibold text-sm line-clamp-2">{i.name}</p>{i.variantLabel&&<p className="text-xs text-zinc-500">{i.variantLabel}</p>}
  <div className="mt-1 flex items-center gap-2"><div className="flex items-center border rounded-full text-sm">
-  <button type="button" className="w-7 h-7" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
+  <button type="button" className="w-9 h-9" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
   <span className="w-6 text-center font-bold">{i.qty}</span>
-  <button type="button" className="w-7 h-7" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
+  <button type="button" className="w-9 h-9" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
  <span className="text-xs text-zinc-500">{fmt(i.priceCents)} each</span></div></div><b>{fmt(i.priceCents*i.qty)}</b><button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={18} className="text-zinc-400"/></button></div>)}
   {cart.length>0&&<form className="mt-6 grid gap-3 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault(); if(busy)return;
    const fe:Record<string,string>={};
@@ -86,11 +93,11 @@ export default function Checkout(){ const {cart,setCart,total,setQty,remove,coun
       className="absolute top-1 right-1 text-zinc-400 p-1"><X size={13}/></button>
     </span>)}
    </div>}
-   <input required placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-11 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
-   <input required placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-11 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
-   <input required placeholder="Address" value={f.address} onChange={e=>setF({...f,address:e.target.value})} aria-invalid={!!fieldErr.address} className={`h-11 rounded-xl border px-3 sm:col-span-2 ${fieldErr.address?"border-red-400 bg-red-50":""}`}/>
-   <input placeholder="City" value={f.city} onChange={e=>setF({...f,city:e.target.value})} aria-invalid={!!fieldErr.city} className={`h-11 rounded-xl border px-3 ${fieldErr.city?"border-red-400 bg-red-50":""}`}/>
-   <select value={f.country} onChange={e=>setF({...f,country:e.target.value})} className="h-11 rounded-xl border px-3">
+   <input required placeholder="Full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})} aria-invalid={!!fieldErr.name} className={`h-12 rounded-xl border px-3 ${fieldErr.name?"border-red-400 bg-red-50":""}`}/>
+   <input required placeholder="Phone / WhatsApp" value={f.phone} onChange={e=>setF({...f,phone:e.target.value})} aria-invalid={!!fieldErr.phone} className={`h-12 rounded-xl border px-3 ${fieldErr.phone?"border-red-400 bg-red-50":""}`}/>
+   <input required placeholder="Address" value={f.address} onChange={e=>setF({...f,address:e.target.value})} aria-invalid={!!fieldErr.address} className={`h-12 rounded-xl border px-3 sm:col-span-2 ${fieldErr.address?"border-red-400 bg-red-50":""}`}/>
+   <input placeholder="City" value={f.city} onChange={e=>setF({...f,city:e.target.value})} aria-invalid={!!fieldErr.city} className={`h-12 rounded-xl border px-3 ${fieldErr.city?"border-red-400 bg-red-50":""}`}/>
+   <select value={f.country} onChange={e=>setF({...f,country:e.target.value})} className="h-12 rounded-xl border px-3">
     {COUNTRIES.map(([c,n])=><option key={c} value={c}>{n}</option>)}
    </select>
    {coupons.length>0&&coupons[0].percent>disc&&<div className="sm:col-span-2 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-3 text-sm">

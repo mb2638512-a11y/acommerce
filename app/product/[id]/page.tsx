@@ -100,7 +100,7 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
   {(p.variants||[]).length>1&&<div className="mt-5"><p className="font-bold text-sm mb-2">Choose an option{variant?`: ${variant.label}`:""}</p>
    <div className="flex flex-wrap gap-2">{p.variants.map((v:any,i:number)=>
     <button key={v.skuId||i} disabled={v.stock===0} onClick={()=>setVariant(v)}
-     className={`rounded-full px-3 min-h-10 py-1.5 text-xs font-semibold border disabled:opacity-40 ${variant?.skuId===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
+     className={`rounded-full px-3.5 min-h-11 py-1.5 text-xs font-semibold border disabled:opacity-40 ${variant?.skuId===v.skuId?"grad text-white border-transparent":"border-violet-100 bg-white"}`}>
      {v.imageUrl&&<img src={thumb(v.imageUrl,160)} alt="" loading="lazy" decoding="async" className="w-6 h-6 rounded-md object-cover inline-block mr-1.5 -my-1"/>}
      {v.label} · {fmt(v.priceCents)}{v.stock===0?" · Sold out":""}</button>)}</div></div>}
   <div className="mt-5 flex flex-wrap items-center gap-2.5"><div className="flex items-center border rounded-full"><button className="w-10 h-11" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-bold">{qty}</span><button className="w-10 h-11" onClick={()=>setQty(qty+1)}>+</button></div>
@@ -121,11 +121,11 @@ export default function Product({params}:{params:Promise<{id:string}>}){ const {
    <Link href="/refund-policy" className="inline-flex items-center gap-1.5 underline"><RotateCcw size={15} className="text-violet-600"/>Refund policy</Link>
   </div>
  </div></div></div>
- <div className="fixed bottom-14 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5">
+ <div className="fixed bottom-16 inset-x-0 z-40 md:hidden glass border-t border-violet-100 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2.5 shadow-[0_-10px_30px_rgba(76,29,149,.10)]">
   <div className="min-w-0"><p className="font-black">{fmt(priceCents)}</p>
   <p className={`text-[11px] font-bold ${p.freeDelivery?"text-emerald-600":"text-zinc-400"}`}>{p.freeDelivery?`Free delivery to ${countryName}`:"Delivery fee added at checkout"}</p></div>
-  <Button className="flex-1 h-11" onClick={()=>openSheet("cart")}>Add to cart</Button>
-  <Button variant="outline" className="h-11" onClick={()=>openSheet("buy")}>Buy now</Button>
+  <Button className="flex-1 h-12" onClick={()=>openSheet("cart")}>Add to cart</Button>
+  <Button variant="outline" className="h-12" onClick={()=>openSheet("buy")}>Buy now</Button>
  </div>
   {/* Ratings summary — asal rating/sold, fake review text kabhi nahi */}
   <section id="ratings" className="scroll-mt-32 mt-6 bg-white rounded-3xl border p-5">

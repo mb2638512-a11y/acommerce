@@ -655,10 +655,10 @@ function HomeInner(){
   {personalized&&<p className="mt-3 text-xs font-semibold text-zinc-500 flex items-center gap-2 flex-wrap">
    <Sparkles size={13} className="text-violet-600"/>
    For You is based on your browsing on this device.
-   <button className="underline font-black text-violet-700" onClick={()=>{
+   <button className="underline font-black text-violet-700 min-h-10 px-1" onClick={()=>{
      try{localStorage.removeItem("museshop-recent");localStorage.removeItem("ms-recent-viewed");}catch{}
      setRecent([]); setViewed([]); setBecause([]); setNewInCats([]);
-     setPersonal({weights:new Map(),keyword:"",categories:[]});}}>Reset</button></p>}
+     setPersonal({weights:new Map(),keyword:"",categories:[],priceMedianCents:0,strength:0});}}>Reset</button></p>}
   {chips.length>0&&<div className="mt-3 flex gap-2 flex-wrap">
    {chips.map((c:any)=><button key={c.label} onClick={c.clear}
      className="text-xs bg-violet-100 text-violet-800 rounded-full px-3 py-1 font-semibold inline-flex items-center gap-1">

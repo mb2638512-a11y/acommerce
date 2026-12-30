@@ -13,14 +13,14 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
  </nav>
  <nav className="ml-auto flex items-center gap-1 text-sm">
  <ThemeToggle/>
- <Link href="/track" className="p-2 rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
- <Link href="/wishlist" className="relative p-2 rounded-full hover:bg-violet-50" aria-label="Wishlist"><Heart size={20}/>{wish.length>0&&<span className="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{wish.length}</span>}</Link>
- <button onClick={()=>setCartOpen?.(true)} className="relative p-2 rounded-full hover:bg-violet-50" aria-label="Open cart"><ShoppingBag size={20}/>{count>0&&<span className="absolute -top-0.5 -right-0.5 grad text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{count}</span>}</button>
+ <Link href="/track" className="h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50" aria-label="Track order"><PackageSearch size={20}/></Link>
+ <Link href="/wishlist" className="relative h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50" aria-label="Wishlist"><Heart size={20}/>{wish.length>0&&<span className="absolute -top-0.5 -right-0.5 bg-pink-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{wish.length}</span>}</Link>
+ <button onClick={()=>setCartOpen?.(true)} className="relative h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50" aria-label="Open cart"><ShoppingBag size={20}/>{count>0&&<span className="absolute -top-0.5 -right-0.5 grad text-white text-[10px] font-bold rounded-full min-w-5 h-5 grid place-items-center px-1">{count}</span>}</button>
  </nav></div></header>
  {cartOpen&&<div className="fixed inset-0 z-50 bg-black/40" onClick={()=>setCartOpen(false)}>
-  <aside onClick={e=>e.stopPropagation()} className="absolute right-0 top-0 h-full w-[88%] max-w-sm bg-white rounded-l-3xl flex flex-col shadow-2xl">
+  <aside onClick={e=>e.stopPropagation()} className="drawer-in absolute right-0 top-0 h-full w-[88%] max-w-sm bg-white rounded-l-3xl flex flex-col shadow-2xl">
    <div className="flex items-center justify-between p-5 border-b"><h2 className="text-lg font-black">Your cart {count?`(${count})`:""}</h2>
-   <button onClick={()=>setCartOpen(false)} aria-label="Close cart"><X/></button></div>
+   <button onClick={()=>setCartOpen(false)} aria-label="Close cart" className="h-11 w-11 grid place-items-center rounded-full hover:bg-violet-50"><X/></button></div>
    <div className="flex-1 overflow-y-auto p-5">
    {cart.length===0?<div className="text-center py-14"><ShoppingBag className="mx-auto text-zinc-300" size={44}/>
      <p className="mt-3 font-bold">Your cart is empty</p>
@@ -32,9 +32,9 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
      {i.variantLabel&&<p className="text-xs text-zinc-500">{i.variantLabel}</p>}
      <div className="mt-1 flex items-center gap-2">
       <div className="flex items-center border rounded-full text-sm">
-       <button className="w-7 h-7" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
+       <button className="w-9 h-9" aria-label="Decrease" onClick={()=>setQty(i,i.qty-1)}>−</button>
        <span className="w-6 text-center font-bold">{i.qty}</span>
-       <button className="w-7 h-7" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
+       <button className="w-9 h-9" aria-label="Increase" onClick={()=>setQty(i,i.qty+1)}>+</button></div>
       <b className="text-sm">{fmt(i.priceCents*i.qty)}</b></div></div>
      <div className="grid gap-1 justify-items-center">
      <button aria-label="Remove" onClick={()=>remove(i)}><Trash2 size={17} className="text-zinc-400"/></button>
@@ -49,7 +49,7 @@ export function Header(){ const s=useStore()||{}; const {count,cart=[],total=0,c
      <button aria-label="Remove saved" onClick={()=>removeSaved?.(i)}><Trash2 size={15} className="text-zinc-400"/></button>
     </div>)}</div>}
    </div>
-   {cart.length>0&&<div className="p-5 border-t space-y-2">
+   {cart.length>0&&<div className="p-5 border-t space-y-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
     <p className="text-xs font-bold text-emerald-600 bg-emerald-50 rounded-full px-3 py-1.5 text-center">Delivery fee to {countryName} added at checkout</p>
     <p className="flex justify-between text-sm"><span>Subtotal</span><b>{fmt(total)}</b></p>
     <p className="flex justify-between text-sm"><span className="inline-flex items-center gap-1"><Truck size={14}/>Delivery</span><b className="text-emerald-600">Free</b></p>

@@ -137,8 +137,10 @@ export async function aiUnderstand(rawQuery: string): Promise<AiUnderstanding | 
     "misspelled, one word or full sentence). Reply in exactly this " +
     "format, nothing else: keyword|synonym1,synonym2,synonym3|category. " +
     "keyword: best short English product keyword for a catalog search, " +
-    "1-4 words lowercase, no price words. synonyms: other names shoppers " +
-    "use for the same product. category: broad product category, 1-3 words.",
+    "1-4 words lowercase, no price words, but KEEP intent attributes " +
+    "the shopper asked for (gender, size, color, material, use). " +
+    "synonyms: other names shoppers use for the same product, each " +
+    "genuinely different wording. category: broad product category, 1-3 words.",
     q, 80);
   if (!text) return null;
   const [kw, syn, cat] = text.split("|").map(s => (s || "").trim());
@@ -172,12 +174,16 @@ export async function aiRerank(query: string, items: RankItem[]):
     `${i + 1}. ${String(p.name || "").slice(0, 60)}` +
     (p.category ? ` [${String(p.category).slice(0, 30)}]` : "") +
     (p.rating ? ` ${p.rating}*` : "") +
-    (p.soldCount ? ` sold:${p.soldCount}` : "")).join("\n");
-  const text = await aiCall(`r:${q.toLowerCase()}:${top.map(p => p.id).join(",")}`,
+    (p.soldCount ? ` sold:${p.soldCount}` : "") +
+    (p.priceCents ? ` $${(p.priceCents / 100).toFixed(2)}` : "")).join("\n");
+  const text = await aiCall(`r2:${q.toLowerCase()}:${top.map(p => p.id).join(",")}`,
     "You rank e-commerce products for a shopper. Reply ONLY with the " +
     "numbers in best-first order, comma separated, every number once. " +
-    "Best = closest match to what the shopper wants, then proven " +
-    "quality (rating, sold count). No explanation.",
+    "Best = closest match to what the shopper wants first, then proven " +
+    "quality (rating, sold count) and fair price for what it is. " +
+    "Keep variety: do not put near-identical products or one single " +
+    "category in a row after the top 3 — mix types so the shopper " +
+    "sees real choice. No explanation.",
     `Shopper wants: ${q}\nProducts:\n${list}`, 120);
   if (!text) return null;
   const order = [...new Set((text.match(/\d+/g) || []).map(Number))]

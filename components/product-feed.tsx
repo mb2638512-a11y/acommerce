@@ -145,7 +145,7 @@ export function FeedGrid({feed,emptyTitle,emptyText,emptyAction,endText}:{
   {(err||slow)&&<p className="mb-3 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-1.5 inline-flex items-center gap-1.5">
     <RefreshCw size={12} className="animate-spin"/>Slow connection — fresh products loading automatically…</p>}
   {products.length===0&&(loading||!settled||err)?<ProductGridSkeleton count={4}/>
-  :products.length===0?<div className="py-16 text-center px-2">
+  :products.length===0?<div className="empty-state py-14 text-center px-4">
     <PackageSearch className="mx-auto text-zinc-300" size={48}/>
     <p className="mt-3 font-black text-lg">{emptyTitle}</p>
     <p className="text-sm text-zinc-500 mt-1 max-w-md mx-auto">{emptyText}</p>
